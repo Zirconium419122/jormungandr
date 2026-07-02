@@ -1,4 +1,10 @@
-use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Hash, Default)]
 pub enum TimeManagement {
@@ -28,9 +34,7 @@ impl TimeManagement {
     }
 
     pub fn should_cancel_search(&self, timer: Instant, cancelled: Arc<AtomicBool>) -> bool {
-        if timer.elapsed().as_millis() as usize >= self.time()
-            && *self != TimeManagement::None
-        {
+        if timer.elapsed().as_millis() as usize >= self.time() && *self != TimeManagement::None {
             cancelled.store(true, Ordering::Relaxed);
         }
         cancelled.load(Ordering::Relaxed)

@@ -16,6 +16,7 @@ pub struct Entry {
     pub zobrist: u64,
     pub depth: u8,
     pub score: i32,
+    pub eval: i32,
     pub mv: ChessMove,
     pub bound: Bound,
 }
@@ -26,6 +27,7 @@ impl Entry {
             zobrist: 0,
             depth: 0,
             score: 0,
+            eval: 0,
             bound: Bound::None,
             mv: ChessMove::NULL_MOVE,
         }
@@ -58,7 +60,16 @@ impl TranspositionTable {
         (zobrist as usize) & (self.max_entries - 1)
     }
 
-    pub fn store(&self, zobrist: u64, depth: u8, ply: u8, mut score: i32, mv: ChessMove, bound: Bound) {
+    pub fn store(
+        &self,
+        zobrist: u64,
+        depth: u8,
+        ply: u8,
+        mut score: i32,
+        eval: i32,
+        mv: ChessMove,
+        bound: Bound,
+    ) {
         let index = self.index(zobrist);
 
         let entry = unsafe { self.entries.as_ptr().add(index) as *mut Entry };
@@ -73,6 +84,7 @@ impl TranspositionTable {
                 zobrist,
                 depth,
                 score,
+                eval,
                 mv,
                 bound,
             };

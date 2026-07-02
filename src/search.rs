@@ -1,9 +1,6 @@
 use std::{
     collections::HashSet,
-    sync::{
-        Arc, LazyLock, Mutex,
-        atomic::AtomicBool,
-    },
+    sync::{Arc, LazyLock, Mutex, atomic::AtomicBool},
     time::Instant,
 };
 
@@ -168,7 +165,8 @@ impl Search {
                     break;
                 }
 
-                self.evaluation_iteration = self.search_base(alpha, beta, depth, 0);
+                let board = self.board;
+                self.evaluation_iteration = self.search_base(&board, alpha, beta, depth, 0);
 
                 evaluation = self.evaluation_iteration;
 
@@ -221,13 +219,23 @@ impl Search {
             .should_cancel_search(self.think_timer, self.cancelled.clone())
     }
 
-    pub fn search_base(&mut self, mut alpha: i32, beta: i32, depth: u8, ply: u8) -> i32 {
+    pub fn search_base(
+        &mut self,
+        board: &Board,
+        mut alpha: i32,
+        beta: i32,
+        depth: u8,
+        ply: u8,
+    ) -> i32 {
         let original_alpha = alpha;
         let mut legal_moves: u8 = 0;
         let mut max = i32::MIN;
         let mut best_move = ChessMove::NULL_MOVE;
 
-        let zobrist_hash = self.board.hash();
+        let _is_pv = alpha != beta - 1;
+        let in_check = board.in_check();
+
+        let zobrist_hash = board.hash();
 
         let inserted = if !self.repetition_table.contains(&zobrist_hash) {
             self.repetition_table.insert(zobrist_hash)
@@ -237,15 +245,20 @@ impl Search {
 
         self.move_sorter.lock().unwrap().age_history();
 
-        let first_move = self
-            .transposition_table
-            .probe(self.board.hash())
-            .map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
+        let entry = self.transposition_table.probe(zobrist_hash);
 
-        let mut moves = self.board.generate_moves_vec(!EMPTY);
-        self.move_sorter.lock().unwrap().sort_moves(&self.board, &mut moves, first_move, 1);
+        let tt_mv = entry.map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
+
+        let eval = if let Some(entry) = entry {
+            entry.eval
+        } else {
+            Eval::new(board).eval()
+        };
+
+        let mut moves = board.generate_moves_vec(!EMPTY);
+        self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
         for mv in moves {
-            if let Ok(node_board) = self.board.make_move_new(mv) {
+            if let Ok(node_board) = board.make_move_new(mv) {
                 let mut base_pv = [ChessMove::NULL_MOVE; 16];
 
                 legal_moves += 1;
@@ -282,6 +295,7 @@ impl Search {
                         depth,
                         ply,
                         score,
+                        eval,
                         best_move,
                         Bound::Lower,
                     );
@@ -297,7 +311,7 @@ impl Search {
         }
 
         if legal_moves == 0 {
-            if self.board.in_check() {
+            if in_check {
                 return -Eval::MATE_SCORE + ply as i32;
             } else {
                 return 0;
@@ -310,6 +324,7 @@ impl Search {
                 depth,
                 ply,
                 max,
+                eval,
                 best_move,
                 Bound::Upper,
             );
@@ -319,6 +334,7 @@ impl Search {
                 depth,
                 ply,
                 max,
+                eval,
                 best_move,
                 Bound::Exact,
             );
@@ -356,6 +372,7 @@ impl Search {
         let mut best_move = ChessMove::NULL_MOVE;
 
         let is_pv = alpha != beta - 1;
+        let in_check = board.in_check();
 
         alpha = alpha.max(-Eval::MATE_SCORE + ply as i32);
         beta = beta.min(Eval::MATE_SCORE - ply as i32 - 1);
@@ -401,9 +418,16 @@ impl Search {
             }
         }
 
+        let eval = if let Some(entry) = entry {
+            entry.eval
+        } else {
+            Eval::new(board).eval()
+        };
+
         if !is_pv
-            && depth > 1
-            && !board.in_check()
+            && eval >= beta
+            && eval >= beta + 135 - 15 * depth as i32
+            && !in_check
             && (board.occupancy(board.side_to_move)
                 ^ board.pieces_color(Piece::Pawn, board.side_to_move))
             .count_ones()
@@ -412,7 +436,7 @@ impl Search {
             if let Ok(node_board) = board.make_null_move_new() {
                 let mut node_pv = [ChessMove::NULL_MOVE; 16];
 
-                let reduction = 3 + depth / 6;
+                let reduction = 4 + depth / 4;
 
                 let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
 
@@ -487,6 +511,7 @@ impl Search {
                         depth,
                         ply,
                         score,
+                        eval,
                         mv,
                         Bound::Lower,
                     );
@@ -539,6 +564,7 @@ impl Search {
                     depth,
                     ply,
                     max,
+                    eval,
                     best_move,
                     Bound::Upper,
                 );
@@ -548,6 +574,7 @@ impl Search {
                     depth,
                     ply,
                     max,
+                    eval,
                     best_move,
                     Bound::Exact,
                 );
