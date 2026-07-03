@@ -60,6 +60,7 @@ impl TranspositionTable {
         (zobrist as usize) & (self.max_entries - 1)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn store(
         &self,
         zobrist: u64,

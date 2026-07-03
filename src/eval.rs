@@ -3,7 +3,9 @@ use chessframe::{
     board::Board,
     color::Color,
     file::File,
-    magic::{FILES, get_adjacent_files, get_bishop_moves, get_knight_moves, get_rook_moves},
+    magic::{
+        FILES, PASSED_PAWN, get_adjacent_files, get_bishop_moves, get_knight_moves, get_rook_moves,
+    },
     piece::{PIECES, Piece},
     square::Square,
 };
@@ -17,6 +19,11 @@ pub const fn s(mg: i32, eg: i32) -> i32 {
 
 pub const PIECE_VALUES_MG: [i32; 6] = [100, 310, 350, 500, 900, 0];
 pub const PIECE_VALUES_EG: [i32; 6] = [100, 310, 350, 500, 900, 0];
+
+pub const PAWN_PASSED: [i32; 8] = [
+    s(  0,   0), s(-20,  20), s(-20,  20), s(-20,  20),
+    s(  0,  80), s( 40, 120), s( 80, 160), s(  0,   0),
+];
 
 pub struct Eval<'a> {
     board: &'a Board,
@@ -88,6 +95,7 @@ impl Eval<'_> {
 
     pub fn pawn_structure_score(&self, color: Color) -> i32 {
         let pawns = self.board.pieces_color(Piece::Pawn, color);
+        let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
         let mut score = 0;
 
         for (i, file) in FILES.iter().enumerate() {
@@ -100,6 +108,13 @@ impl Eval<'_> {
 
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {
                 score -= s(10, 20);
+            }
+
+            for pawn in pawns & file {
+                if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
+                    let index = pawn.rank().to_index().abs_diff(color.to_backrank().to_index());
+                    score += PAWN_PASSED[index];
+                }
             }
         }
 
