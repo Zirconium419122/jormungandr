@@ -82,10 +82,6 @@ impl Eval<'_> {
 
         score = (mg_score(score) as i32 * (256 - game_phase) + eg_score(score) as i32 * game_phase) / 256;
 
-        if self.board.in_check() {
-            score -= 50;
-        }
-
         if self.board.side_to_move == Color::White {
             score
         } else {
