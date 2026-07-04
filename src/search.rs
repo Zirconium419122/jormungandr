@@ -102,6 +102,8 @@ pub struct Search {
     evaluation_iteration: i32,
     pv_iteration: Vec<ChessMove>,
 
+    eval_stack: [i32; Search::MAX_PLY as usize],
+
     pub nodes: usize,
     pub seldepth: u8,
 
@@ -112,7 +114,7 @@ pub struct Search {
 }
 
 impl Search {
-    pub const MAX_PLY: u8 = 255;
+    pub const MAX_PLY: u8 = 128;
 
     pub fn new(
         board: Board,
@@ -136,6 +138,8 @@ impl Search {
 
             evaluation_iteration: 1234567890,
             pv_iteration: Vec::new(),
+
+            eval_stack: [0; Search::MAX_PLY as usize],
 
             nodes: 0,
             seldepth: 0,
@@ -254,6 +258,7 @@ impl Search {
         } else {
             Eval::new(board).eval()
         };
+        self.eval_stack[ply as usize] = eval;
 
         let mut moves = board.generate_moves_vec(!EMPTY);
         self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
@@ -423,6 +428,13 @@ impl Search {
         } else {
             Eval::new(board).eval()
         };
+        self.eval_stack[ply as usize] = eval;
+
+        let improving = if ply >= 2 && !in_check {
+            eval > self.eval_stack[(ply - 2) as usize]
+        } else {
+            false
+        };
 
         if !is_pv
             && eval >= beta
@@ -466,6 +478,8 @@ impl Search {
 
                 legal_moves += 1;
 
+                let new_depth = depth - 1 + node_board.in_check() as u8;
+
                 let mut score = i32::MIN;
 
                 // Don't reduce on captures, promotions and checks, because of instabilities.
@@ -478,20 +492,23 @@ impl Search {
                     // reduction quiet:   1 + log_3(depth) * log_3(legal_moves) * 1 / 2
                     // reduction capture: 0 + log_3(depth) * log_3(legal_moves) * 2 / 5
 
-                    let reduction = REDUCTIONS[depth.min(31) as usize][legal_moves.min(31) as usize] - is_pv as u8;
-                    let lmr_depth = (depth - 1).saturating_sub(reduction).max(1);
+                    let mut reduction = REDUCTIONS[depth.min(31) as usize][legal_moves.min(31) as usize];
+                    reduction -= is_pv as u8;
+                    reduction += (!improving) as u8;
+
+                    let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
 
                     score = -self.search(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut node_pv);
 
-                    if score > alpha {
-                        score = -self.search(&node_board, -alpha - 1, -alpha, depth - 1, ply + 1, &mut node_pv);
+                    if score > alpha && lmr_depth < new_depth {
+                        score = -self.search(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
                     }
                 } else if !is_pv || legal_moves > 1 {
-                    score = -self.search(&node_board, -alpha - 1, -alpha, depth - 1 + node_board.in_check() as u8, ply + 1, &mut node_pv);
+                    score = -self.search(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
                 }
 
                 if is_pv && (legal_moves == 1 || score > alpha) {
-                    score = -self.search(&node_board, -beta, -alpha, depth - 1 + node_board.in_check() as u8, ply + 1, &mut node_pv);
+                    score = -self.search(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv);
                 }
 
                 if score > max {

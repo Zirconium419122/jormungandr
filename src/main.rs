@@ -1,5 +1,6 @@
 use engine::Engine;
 
+mod config;
 mod engine;
 mod eval;
 mod move_sorter;

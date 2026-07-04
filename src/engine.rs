@@ -9,14 +9,16 @@ use std::{
     thread,
 };
 
-use chessframe::{board::Board, color::Color, uci::*};
+use chessframe::{board::Board, chess_move::ChessMove, color::Color, uci::*};
 
 use crate::{
-    move_sorter::MoveSorter, search::Search, time_management::TimeManagement,
+    config::EngineConfig, move_sorter::MoveSorter, search::Search, time_management::TimeManagement,
     transposition_table::TranspositionTable,
 };
 
 pub struct Engine {
+    config: EngineConfig,
+
     board: Board,
 
     repetition_table: Vec<u64>,
@@ -33,6 +35,9 @@ impl Uci for Engine {
             UciCommand::Id { name, author } => {
                 println!("id name {}", name);
                 println!("id author {}", author);
+            }
+            UciCommand::Option(option) => {
+                println!("{}", option);
             }
             UciCommand::UciOk => {
                 println!("uciok");
@@ -69,6 +74,24 @@ impl Uci for Engine {
                         name: "Ferrischess".to_string(),
                         author: "Zirconium419122".to_string(),
                     });
+
+                    self.send_command(UciCommand::Option(UciOption {
+                        name: "Hash".to_string(),
+                        option_type: OptionType::Spin,
+                        default: Some("64".to_string()),
+                        min: Some(0),
+                        max: Some(65535),
+                        ..Default::default()
+                    }));
+                    self.send_command(UciCommand::Option(UciOption {
+                        name: "Threads".to_string(),
+                        option_type: OptionType::Spin,
+                        default: Some("1".to_string()),
+                        min: Some(1),
+                        max: Some(1),
+                        ..Default::default()
+                    }));
+
                     self.send_command(UciCommand::UciOk);
                 }
                 UciCommand::Debug(debug) => {
@@ -77,6 +100,14 @@ impl Uci for Engine {
                             string: Some("Debug mode not supported yet!".to_string()),
                             ..Default::default()
                         }));
+                    }
+                }
+                UciCommand::SetOption { name, value } => {
+                    if name == "Hash"
+                        && let Some(value) = value.and_then(|v| v.parse().ok())
+                    {
+                        self.config.hash_size_mb = value;
+                        self.transposition_table = Arc::new(TranspositionTable::with_size_mb(value))
                     }
                 }
                 UciCommand::IsReady => self.send_command(UciCommand::ReadyOk),
@@ -100,7 +131,8 @@ impl Uci for Engine {
                             let zobrist_hash = board.hash();
                             self.repetition_table.push(zobrist_hash);
 
-                            let mv = board.infer_move(&mv).unwrap();
+                            let mv = ChessMove::from_str(&mv).unwrap();
+                            board.validate_move(mv).unwrap();
 
                             let _ = board.make_move(mv);
                         }
@@ -154,15 +186,15 @@ impl Uci for Engine {
 }
 
 impl Engine {
-    const TRANSPOSITIONTABLE_SIZE: usize = 64;
-
     pub fn new() -> Engine {
         Engine {
+            config: EngineConfig::default(),
+
             board: Board::default(),
 
             repetition_table: Vec::new(),
             transposition_table: Arc::new(TranspositionTable::with_size_mb(
-                Engine::TRANSPOSITIONTABLE_SIZE,
+                EngineConfig::default().hash_size_mb,
             )),
             move_sorter: Arc::new(Mutex::new(MoveSorter::new())),
 
