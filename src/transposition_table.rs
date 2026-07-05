@@ -7,17 +7,39 @@ use crate::{config::EngineConfig, eval::Eval};
 const MEGABYTE: usize = 1024 * 1024;
 
 fn allocate(num_entries: usize) -> *mut Entry {
+    #[cfg(target_os = "linux")]
+    use libc::{mmap, madvise, PROT_READ, PROT_WRITE, MAP_PRIVATE, MAP_ANONYMOUS, MADV_HUGEPAGE};
+
     let size = num_entries * std::mem::size_of::<Entry>();
 
-    unsafe {
+    #[cfg(target_os = "linux")]
+    let ptr = unsafe {
+        let ptr = mmap(std::ptr::null_mut(), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        madvise(ptr, size, MADV_HUGEPAGE);
+        ptr.cast()
+    };
+
+    #[cfg(not(target_os = "linux"))]
+    let ptr = unsafe {
         let layout = std::alloc::Layout::from_size_align(size, std::mem::align_of::<Entry>()).unwrap();
         std::alloc::alloc_zeroed(layout).cast()
-    }
+    };
+
+    ptr
 }
 
 fn deallocate(ptr: *mut Entry, num_entries: usize) {
+    #[cfg(target_os = "linux")]
+    use libc::munmap;
+
     let size = num_entries * std::mem::size_of::<Entry>();
 
+    #[cfg(target_os = "linux")]
+    unsafe {
+        munmap(ptr.cast(), size);
+    }
+
+    #[cfg(not(target_os = "linux"))]
     unsafe {
         let layout = std::alloc::Layout::from_size_align(size, std::mem::align_of::<Entry>()).unwrap();
         std::alloc::dealloc(ptr.cast(), layout);

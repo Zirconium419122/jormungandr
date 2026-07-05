@@ -8,3 +8,4 @@ publish = false
 
 [dependencies]
 chessframe = { git = "https://github.com/Zirconium419122/chessframe.git" }
+libc = "0.2.186"
