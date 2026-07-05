@@ -114,7 +114,7 @@ pub struct Search {
 }
 
 impl Search {
-    pub const MAX_PLY: u8 = 128;
+    pub const MAX_PLY: u8 = 255;
 
     pub fn new(
         board: Board,
@@ -430,7 +430,9 @@ impl Search {
         };
         self.eval_stack[ply as usize] = eval;
 
-        let improving = if ply >= 2 && !in_check {
+        let improving = if in_check {
+            false
+        } else if ply >= 2 {
             eval > self.eval_stack[(ply - 2) as usize]
         } else {
             false

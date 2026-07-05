@@ -78,8 +78,8 @@ impl Uci for Engine {
                     self.send_command(UciCommand::Option(UciOption {
                         name: "Hash".to_string(),
                         option_type: OptionType::Spin,
-                        default: Some("64".to_string()),
-                        min: Some(0),
+                        default: Some("256".to_string()),
+                        min: Some(1),
                         max: Some(65535),
                         ..Default::default()
                     }));
@@ -107,7 +107,7 @@ impl Uci for Engine {
                         && let Some(value) = value.and_then(|v| v.parse().ok())
                     {
                         self.config.hash_size_mb = value;
-                        self.transposition_table = Arc::new(TranspositionTable::with_size_mb(value))
+                        self.transposition_table.resize(value);
                     }
                 }
                 UciCommand::IsReady => self.send_command(UciCommand::ReadyOk),
@@ -193,9 +193,7 @@ impl Engine {
             board: Board::default(),
 
             repetition_table: Vec::new(),
-            transposition_table: Arc::new(TranspositionTable::with_size_mb(
-                EngineConfig::default().hash_size_mb,
-            )),
+            transposition_table: Arc::new(TranspositionTable::default()),
             move_sorter: Arc::new(Mutex::new(MoveSorter::new())),
 
             cancelled: Arc::new(AtomicBool::new(false)),

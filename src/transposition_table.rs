@@ -1,6 +1,28 @@
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+
 use chessframe::chess_move::ChessMove;
 
-use crate::eval::Eval;
+use crate::{config::EngineConfig, eval::Eval};
+
+const MEGABYTE: usize = 1024 * 1024;
+
+fn allocate(num_entries: usize) -> *mut Entry {
+    let size = num_entries * std::mem::size_of::<Entry>();
+
+    unsafe {
+        let layout = std::alloc::Layout::from_size_align(size, std::mem::align_of::<Entry>()).unwrap();
+        std::alloc::alloc_zeroed(layout).cast()
+    }
+}
+
+fn deallocate(ptr: *mut Entry, num_entries: usize) {
+    let size = num_entries * std::mem::size_of::<Entry>();
+
+    unsafe {
+        let layout = std::alloc::Layout::from_size_align(size, std::mem::align_of::<Entry>()).unwrap();
+        std::alloc::dealloc(ptr.cast(), layout);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Hash, Default)]
 pub enum Bound {
@@ -35,17 +57,30 @@ impl Entry {
 }
 
 pub struct TranspositionTable {
-    entries: Vec<Entry>,
-    max_entries: usize,
+    entries: AtomicPtr<Entry>,
+    len: AtomicUsize,
+}
+
+impl Default for TranspositionTable {
+    fn default() -> Self {
+        let size_mb = EngineConfig::default().hash_size_mb;
+        Self::with_size_mb(size_mb)
+    }
+}
+
+impl Drop for TranspositionTable {
+    fn drop(&mut self) {
+        deallocate(self.ptr(), self.len());
+    }
 }
 
 impl TranspositionTable {
     pub fn with_capacity(num_entries: usize) -> TranspositionTable {
-        let size = num_entries.next_power_of_two();
+        let ptr = allocate(num_entries);
 
         TranspositionTable {
-            entries: vec![Entry::empty(); size],
-            max_entries: size,
+            entries: AtomicPtr::new(ptr),
+            len: AtomicUsize::new(num_entries),
         }
     }
 
@@ -56,8 +91,28 @@ impl TranspositionTable {
         Self::with_capacity(num_entries)
     }
 
-    fn index(&self, zobrist: u64) -> usize {
-        (zobrist as usize) & (self.max_entries - 1)
+    pub fn resize(&self, size_mb: usize) {
+        let entry_size = std::mem::size_of::<Entry>();
+        let num_entries = size_mb * MEGABYTE / entry_size;
+
+        deallocate(self.ptr(), self.len());
+
+        let ptr = allocate(num_entries);
+
+        self.entries.store(ptr, Ordering::Release);
+        self.len.store(num_entries, Ordering::Release);
+    }
+
+    const fn index(zobrist: u64, len: usize) -> usize {
+        (((zobrist as u128) * (len as u128)) >> 64) as usize
+    }
+
+    fn len(&self) -> usize {
+        self.len.load(Ordering::Relaxed)
+    }
+
+    fn ptr(&self) -> *mut Entry {
+        self.entries.load(Ordering::Relaxed)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -71,9 +126,7 @@ impl TranspositionTable {
         mv: ChessMove,
         bound: Bound,
     ) {
-        let index = self.index(zobrist);
-
-        let entry = unsafe { self.entries.as_ptr().add(index) as *mut Entry };
+        let index = Self::index(zobrist, self.len());
 
         if Eval::mate_score(score) {
             let sign = score.signum();
@@ -81,6 +134,7 @@ impl TranspositionTable {
         }
 
         unsafe {
+            let entry = self.ptr().add(index);
             let replacement_entry = Entry {
                 zobrist,
                 depth,
@@ -101,13 +155,15 @@ impl TranspositionTable {
     }
 
     pub fn probe(&self, zobrist: u64) -> Option<Entry> {
-        let index = self.index(zobrist);
+        let index = Self::index(zobrist, self.len());
 
-        let entry = self.entries[index];
-        if entry != Entry::empty() && entry.zobrist == zobrist {
-            Some(entry)
-        } else {
-            None
+        unsafe {
+            let entry = *self.ptr().add(index);
+            if entry != Entry::empty() && entry.zobrist == zobrist {
+                Some(entry)
+            } else {
+                None
+            }
         }
     }
 }
