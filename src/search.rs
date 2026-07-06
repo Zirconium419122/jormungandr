@@ -169,8 +169,17 @@ impl Search {
                     break;
                 }
 
+                self.move_sorter.lock().unwrap().age_history();
+
                 let board = self.board;
-                self.evaluation_iteration = self.search_base(&board, alpha, beta, depth, 0);
+                let mut root_pv = [ChessMove::NULL_MOVE; 16];
+
+                self.evaluation_iteration =
+                    self.search(&board, alpha, beta, depth, 0, &mut root_pv);
+                self.pv_iteration = root_pv
+                    .into_iter()
+                    .take_while(|mv| *mv != ChessMove::NULL_MOVE)
+                    .collect();
 
                 evaluation = self.evaluation_iteration;
 
@@ -223,131 +232,6 @@ impl Search {
             .should_cancel_search(self.think_timer, self.cancelled.clone())
     }
 
-    pub fn search_base(
-        &mut self,
-        board: &Board,
-        mut alpha: i32,
-        beta: i32,
-        depth: u8,
-        ply: u8,
-    ) -> i32 {
-        let original_alpha = alpha;
-        let mut legal_moves: u8 = 0;
-        let mut max = i32::MIN;
-        let mut best_move = ChessMove::NULL_MOVE;
-
-        let _is_pv = alpha != beta - 1;
-        let in_check = board.in_check();
-
-        let zobrist_hash = board.hash();
-
-        let inserted = if !self.repetition_table.contains(&zobrist_hash) {
-            self.repetition_table.insert(zobrist_hash)
-        } else {
-            false
-        };
-
-        self.move_sorter.lock().unwrap().age_history();
-
-        let entry = self.transposition_table.probe(zobrist_hash);
-
-        let tt_mv = entry.map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
-
-        let eval = if let Some(entry) = entry {
-            entry.eval
-        } else {
-            Eval::new(board).eval()
-        };
-        self.eval_stack[ply as usize] = eval;
-
-        let mut moves = board.generate_moves_vec(!EMPTY);
-        self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
-        for mv in moves {
-            if let Ok(node_board) = board.make_move_new(mv) {
-                let mut base_pv = [ChessMove::NULL_MOVE; 16];
-
-                legal_moves += 1;
-                let score = -self.search(&node_board, -beta, -alpha, depth - 1 + node_board.in_check() as u8, ply + 1, &mut base_pv);
-
-                if self.should_cancel_search() {
-                    if best_move != ChessMove::NULL_MOVE {
-                        break;
-                    } else {
-                        self.pv_iteration.clear();
-                        self.pv_iteration.push(ChessMove::NULL_MOVE);
-
-                        if inserted { self.repetition_table.remove(&zobrist_hash); }
-                        return 0;
-                    }
-                }
-
-                if score > max {
-                    max = score;
-                    best_move = mv;
-
-                    if score > alpha {
-                        alpha = score;
-
-                        self.pv_iteration.clear();
-                        self.pv_iteration.push(mv);
-                        self.pv_iteration.extend_from_slice(&base_pv);
-                        self.pv_iteration.retain(|mv| *mv != ChessMove::NULL_MOVE);
-                    }
-                }
-                if score >= beta {
-                    self.transposition_table.store(
-                        zobrist_hash,
-                        depth,
-                        ply,
-                        score,
-                        eval,
-                        best_move,
-                        Bound::Lower,
-                    );
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
-
-                    return score;
-                }
-            }
-        }
-
-        if inserted {
-            self.repetition_table.remove(&zobrist_hash);
-        }
-
-        if legal_moves == 0 {
-            if in_check {
-                return -Eval::MATE_SCORE + ply as i32;
-            } else {
-                return 0;
-            }
-        }
-
-        if max <= original_alpha {
-            self.transposition_table.store(
-                zobrist_hash,
-                depth,
-                ply,
-                max,
-                eval,
-                best_move,
-                Bound::Upper,
-            );
-        } else {
-            self.transposition_table.store(
-                zobrist_hash,
-                depth,
-                ply,
-                max,
-                eval,
-                best_move,
-                Bound::Exact,
-            );
-        }
-
-        max
-    }
-
     fn search(
         &mut self,
         board: &Board,
@@ -363,29 +247,31 @@ impl Search {
 
         self.nodes += 1;
 
+        let is_pv = alpha != beta - 1;
+        let is_root = ply == 0;
+        let in_check = board.in_check();
+
         let zobrist_hash = board.hash();
 
-        if board.is_fifty_move() || self.repetition_table.contains(&zobrist_hash) {
-            return 0;
-        }
+        if !is_root {
+            if board.is_fifty_move() || self.repetition_table.contains(&zobrist_hash) {
+                return 0;
+            }
 
-        let inserted = self.repetition_table.insert(zobrist_hash);
+            alpha = alpha.max(-Eval::MATE_SCORE + ply as i32);
+            beta = beta.min(Eval::MATE_SCORE - ply as i32 - 1);
+
+            if alpha >= beta {
+                return alpha;
+            }
+        }
 
         let original_alpha = alpha;
         let mut legal_moves: u8 = 0;
         let mut max = i32::MIN;
         let mut best_move = ChessMove::NULL_MOVE;
 
-        let is_pv = alpha != beta - 1;
-        let in_check = board.in_check();
-
-        alpha = alpha.max(-Eval::MATE_SCORE + ply as i32);
-        beta = beta.min(Eval::MATE_SCORE - ply as i32 - 1);
-
-        if alpha >= beta {
-            if inserted { self.repetition_table.remove(&zobrist_hash); }
-            return alpha;
-        }
+        let inserted = self.repetition_table.insert(zobrist_hash);
 
         let entry = self.transposition_table.probe(zobrist_hash);
 
@@ -394,6 +280,7 @@ impl Search {
         if let Some(entry) = entry
             && entry.depth >= depth
             && !is_pv
+            && !is_root
         {
             let corrected_score = Self::correct_mate_score(entry.score, ply);
 
@@ -496,6 +383,7 @@ impl Search {
 
                     let mut reduction = REDUCTIONS[depth.min(31) as usize][legal_moves.min(31) as usize];
                     reduction -= is_pv as u8;
+                    reduction -= is_root as u8;
                     reduction += (!improving) as u8;
 
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);

@@ -8,7 +8,7 @@ const MEGABYTE: usize = 1024 * 1024;
 
 fn allocate(num_entries: usize) -> *mut Entry {
     #[cfg(target_os = "linux")]
-    use libc::{mmap, madvise, PROT_READ, PROT_WRITE, MAP_PRIVATE, MAP_ANONYMOUS, MADV_HUGEPAGE};
+    use libc::{MADV_HUGEPAGE, MAP_ANONYMOUS, MAP_PRIVATE, PROT_READ, PROT_WRITE, madvise, mmap};
 
     let size = num_entries * std::mem::size_of::<Entry>();
 
