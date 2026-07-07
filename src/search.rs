@@ -13,6 +13,7 @@ use chessframe::{
 };
 
 use crate::{
+    config::PARAMS,
     eval::{Eval, PIECE_VALUES_EG},
     move_sorter::MoveSorter,
     time_management::TimeManagement,
@@ -327,7 +328,7 @@ impl Search {
 
         if !is_pv
             && eval >= beta
-            && eval >= beta + 135 - 15 * depth as i32
+            && eval >= beta + PARAMS.nmp_offset() - PARAMS.nmp_margin_per_depth() * depth as i32
             && !in_check
             && (board.occupancy(board.side_to_move)
                 ^ board.pieces_color(Piece::Pawn, board.side_to_move))

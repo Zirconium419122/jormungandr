@@ -16,6 +16,9 @@ use crate::{
     transposition_table::TranspositionTable,
 };
 
+#[cfg(feature = "spsa")]
+use crate::config::PARAMS;
+
 pub struct Engine {
     config: EngineConfig,
 
@@ -92,6 +95,9 @@ impl Uci for Engine {
                         ..Default::default()
                     }));
 
+                    #[cfg(feature = "spsa")]
+                    PARAMS.print_options();
+
                     self.send_command(UciCommand::UciOk);
                 }
                 UciCommand::Debug(debug) => {
@@ -102,14 +108,22 @@ impl Uci for Engine {
                         }));
                     }
                 }
-                UciCommand::SetOption { name, value } => {
-                    if name == "Hash"
-                        && let Some(value) = value.and_then(|v| v.parse().ok())
-                    {
-                        self.config.hash_size_mb = value;
-                        self.transposition_table.resize(value);
+                UciCommand::SetOption { name, value } => match name.as_str() {
+                    "Hash" => {
+                        if let Some(value) = value.and_then(|v| v.parse().ok()) {
+                            self.config.hash_size_mb = value;
+                            self.transposition_table.resize(value);
+                        }
                     }
-                }
+                    #[cfg(not(feature = "spsa"))]
+                    _ => {}
+                    #[cfg(feature = "spsa")]
+                    _ => {
+                        if let Some(value) = value {
+                            PARAMS.set(&name, &value);
+                        }
+                    }
+                },
                 UciCommand::IsReady => self.send_command(UciCommand::ReadyOk),
                 UciCommand::UciNewGame => {
                     self.board = Board::default();
