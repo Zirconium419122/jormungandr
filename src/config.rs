@@ -62,4 +62,5 @@ macro_rules! search_params {
 search_params! {
     nmp_offset: i32 = 135, 50, 250;
     nmp_margin_per_depth: i32 = 15, 5, 25;
+    futility_margin: i32 = 170, 100, 300;
 }

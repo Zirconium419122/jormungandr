@@ -99,7 +99,7 @@ impl Eval<'_> {
 
             if on_file > 1 {
                 let doubles = on_file - 1;
-                score -= s(doubles * 20, doubles * 40);
+                score -= doubles * s(20, 40);
             }
 
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {

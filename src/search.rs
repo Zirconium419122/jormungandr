@@ -20,9 +20,6 @@ use crate::{
     transposition_table::{Bound, TranspositionTable},
 };
 
-// Let's just use 1 billion instead of i32::MAX since I'm scared of overflow and underflow.
-pub const INFINITY: i32 = 1_000_000_000;
-
 pub static REDUCTIONS: LazyLock<[[u8; 32]; 32]> = LazyLock::new(|| {
     let mut reductions = [[0; 32]; 32];
 
@@ -162,7 +159,7 @@ impl Search {
             let (mut alpha, mut beta) = if depth >= 5 {
                 (evaluation - delta, evaluation + delta)
             } else {
-                (-INFINITY, INFINITY)
+                (i32::MIN, i32::MAX)
             };
 
             loop {
@@ -506,8 +503,7 @@ impl Search {
 
         let mut max = stand_pat;
 
-        const FUTILITY_MARGIN: i32 = 170;
-        let futility_base = stand_pat + FUTILITY_MARGIN;
+        let futility_base = stand_pat + PARAMS.futility_margin();
 
         let mut moves = board.generate_moves_vec(board.occupancy(!board.side_to_move));
         self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, ChessMove::NULL_MOVE, ply);

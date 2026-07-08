@@ -6,6 +6,18 @@ repository = "https://github.com/Zirconium419122/ferrischess"
 license = "GPL-3.0"
 publish = false
 
+[[bin]]
+name = "spsa"
+path = "src/spsa/main.rs"
+required-features = ["spsa"]
+
 [dependencies]
 chessframe = { git = "https://github.com/Zirconium419122/chessframe.git" }
 libc = "0.2.186"
+
+rand = { version = "0.10.2", optional = true }
+serde = { version = "1.0.228", features = ["derive"], optional = true }
+serde_json = { version = "1.0.150", optional = true }
+
+[features]
+spsa = ["dep:rand", "dep:serde", "dep:serde_json"]
