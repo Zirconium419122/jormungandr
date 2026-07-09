@@ -20,15 +20,18 @@ pub fn build_param_set(engine: &str) -> Result<ParamSet, Error> {
 
     let mut params = HashMap::new();
     for option in options {
-        let c_end = ((option.max.unwrap() - option.min.unwrap()) as f64 * 0.10).max(1.0);
+        let c_end = ((option.max.unwrap() - option.min.unwrap()) as f64 * 0.05).max(1.0);
 
-        params.insert(option.name, Param {
-            value: option.default.unwrap().parse::<isize>().unwrap() as f64,
-            min: option.min.unwrap() as f64,
-            max: option.max.unwrap() as f64,
-            c_end,
-            r_end: 0.1 * c_end.powi(2),
-        });
+        params.insert(
+            option.name,
+            Param {
+                value: option.default.unwrap().parse::<isize>().unwrap() as f64,
+                min: option.min.unwrap() as f64,
+                max: option.max.unwrap() as f64,
+                c_end,
+                r_end: 0.002,
+            },
+        );
     }
 
     Ok(params)

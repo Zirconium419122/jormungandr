@@ -5,6 +5,7 @@ edition = "2024"
 repository = "https://github.com/Zirconium419122/ferrischess"
 license = "GPL-3.0"
 publish = false
+default-run = "ferrischess"
 
 [[bin]]
 name = "spsa"

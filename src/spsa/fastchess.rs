@@ -12,7 +12,7 @@ pub fn run_match(
     config: &MatchConfig,
     plus_options: &HashMap<String, isize>,
     minus_options: &HashMap<String, isize>,
-) -> Result<f64, Error> {
+) -> Result<(isize, isize), Error> {
     let mut cmd = Command::new("fastchess");
 
     cmd.arg("-engine")
@@ -35,6 +35,7 @@ pub fn run_match(
         "-each", &format!("tc={}", config.tc),
         "-rounds", &(config.games / 2).to_string(),
         "-repeat",
+        "-srand", "1234",
         "-openings", &format!("file={}", config.book), "format=pgn", "order=random",
         "-concurrency", &config.concurrency.to_string(),
         "-recover",
@@ -47,7 +48,7 @@ pub fn run_match(
     parse_score(&stdout)
 }
 
-fn parse_score(output: &str) -> Result<f64, Error> {
+fn parse_score(output: &str) -> Result<(isize, isize), Error> {
     output
         .lines()
         .find(|line| line.starts_with("Results of"))
@@ -77,12 +78,10 @@ fn parse_score(output: &str) -> Result<f64, Error> {
     }
 
     let wins = wins.expect("Missing 'Wins' in stats line.");
-    let draws = draws.expect("Missing 'Draws' in stats line.");
+    let _draws = draws.expect("Missing 'Draws' in stats line.");
     let losses = losses.expect("Missing 'Losses' in stats line.");
 
-    let total = (wins + draws + losses) as f64;
-
-    Ok((wins as f64 + 0.5 * draws as f64) / total)
+    Ok((wins, losses))
 }
 
 #[test]
@@ -101,5 +100,5 @@ Total Time: 00:06:14 (hours:minutes:seconds)
 "#;
 
     let score = parse_score(output).unwrap();
-    assert!((score - 0.5115).abs() < 0.001);
+    assert_eq!(score, (377, 354));
 }

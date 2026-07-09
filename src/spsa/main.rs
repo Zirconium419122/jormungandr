@@ -20,31 +20,29 @@ fn main() {
             name, p.value, p.min, p.max,
         );
     }
-    println!();
 
     let config = MatchConfig {
         engine: engine.into(),
-        tc: "5+0.05".into(),
+        tc: "1+0.01".into(),
         book: "../8moves_v3.pgn".into(),
-        games: 16,
+        games: 64,
         concurrency: 8,
     };
 
     let total_iterations = 2000;
 
-    for k in 0..total_iterations {
+    for k in 1..total_iterations {
         let (deltas, plus_options, minus_options) = perturb(&params, k, total_iterations);
 
-        let score = run_match(&config, &plus_options, &minus_options).unwrap();
+        let (wins, losses) = run_match(&config, &plus_options, &minus_options).unwrap();
 
-        update(&mut params, &deltas, score);
+        update(&mut params, &deltas, wins, losses);
 
         if k % 10 == 0 {
-            println!("Iteration {}:", k);
+            println!("\nIteration {}:", k);
             for (name, p) in &params {
                 println!("  {} = {:.3}", name, p.value);
             }
-            println!();
 
             save_checkpoint(&params, k).unwrap();
         }
@@ -69,15 +67,26 @@ mod tests {
         plus_options: &HashMap<String, isize>,
         minus_options: &HashMap<String, isize>,
         targets: &HashMap<String, f64>,
-    ) -> f64 {
-        let plus: HashMap<String, f64> = plus_options.iter().map(|(n, v)| (n.clone(), *v as f64)).collect();
-        let minus: HashMap<String, f64> = minus_options.iter().map(|(n, v)| (n.clone(), *v as f64)).collect();
+        tries: isize,
+    ) -> (isize, isize) {
+        let plus: HashMap<String, f64> = plus_options
+            .iter()
+            .map(|(n, v)| (n.clone(), *v as f64))
+            .collect();
+        let minus: HashMap<String, f64> = minus_options
+            .iter()
+            .map(|(n, v)| (n.clone(), *v as f64))
+            .collect();
 
         let g_plus = goodness(&plus, targets);
         let g_minus = goodness(&minus, targets);
 
-        // squash into (0,1)
-        1.0 / (1.0 + (-(g_plus - g_minus) * 0.01).exp())
+        let win_prob = 1.0 / (1.0 + (-(g_plus - g_minus) * 0.0005).exp());
+
+        let wins = (tries as f64 * win_prob).round() as isize;
+        let losses = tries - wins;
+
+        (wins, losses)
     }
 
     #[test]
@@ -89,21 +98,35 @@ mod tests {
         let mut params: ParamSet = HashMap::new();
         params.insert(
             "a".to_string(),
-            Param { value: 50.0, min: 0.0, max: 300.0, c_end: 30.0, r_end: 0.01 * 30.0f64.powi(2) },
+            Param {
+                value: 50.0,
+                min: 0.0,
+                max: 300.0,
+                c_end: 15.0,
+                r_end: 0.002,
+            },
         );
         params.insert(
             "b".to_string(),
-            Param { value: 90.0, min: 0.0, max: 150.0, c_end: 15.0, r_end: 0.01 * 15.0f64.powi(2) },
+            Param {
+                value: 90.0,
+                min: 0.0,
+                max: 150.0,
+                c_end: 7.5,
+                r_end: 0.002,
+            },
         );
 
         let total_iterations = 2000;
+        let tries_per_iteration = 16;
 
-        for k in 0..total_iterations {
+        for k in 1..total_iterations {
             let (deltas, plus_options, minus_options) = perturb(&params, k, total_iterations);
 
-            let score = synthetic_score(&plus_options, &minus_options, &targets);
+            let (wins, losses) =
+                synthetic_score(&plus_options, &minus_options, &targets, tries_per_iteration);
 
-            update(&mut params, &deltas, score);
+            update(&mut params, &deltas, wins, losses);
 
             if k % 100 == 0 {
                 println!("Iteration {k}:");

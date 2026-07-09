@@ -9,11 +9,11 @@ const GAMMA: f64 = 0.101;
 
 fn gain_sequences(k: usize, total_iterations: usize, param: &Param) -> (f64, f64) {
     let a_stab = total_iterations as f64 * 0.1;
-    let a = param.r_end * (a_stab + 1.0).powf(ALPHA);
-    let c = param.c_end;
 
-    let a_k = a / (k as f64 + 1.0 + a_stab).powf(ALPHA);
-    let c_k = c / (k as f64 + 1.0).powf(GAMMA);
+    let c_k = param.c_end * (total_iterations as f64).powf(GAMMA) / (k as f64).powf(GAMMA);
+
+    let a_end = param.r_end * param.c_end.powi(2);
+    let a_k = a_end * (a_stab + total_iterations as f64).powf(ALPHA) / (a_stab + k as f64).powf(ALPHA) / c_k.powi(2);
 
     (a_k, c_k)
 }
@@ -45,8 +45,8 @@ pub fn perturb(
         let plus_value = (p.value + c_k * delta).clamp(p.min, p.max);
         let minus_value = (p.value - c_k * delta).clamp(p.min, p.max);
 
-        plus_options.insert(name.clone(), plus_value.round() as isize);
-        minus_options.insert(name.clone(), minus_value.round() as isize);
+        plus_options.insert(name.clone(), (plus_value + rng.random::<f64>()).floor() as isize);
+        minus_options.insert(name.clone(), (minus_value + rng.random::<f64>()).floor() as isize);
 
         deltas.insert(name.clone(), Perturbation { delta, c_k, a_k });
     }
@@ -54,12 +54,17 @@ pub fn perturb(
     (deltas, plus_options, minus_options)
 }
 
-pub fn update(params: &mut ParamSet, deltas: &HashMap<String, Perturbation>, score: f64) {
-    let centered_score = 2.0 * (score - 0.5);
+pub fn update(
+    params: &mut ParamSet,
+    deltas: &HashMap<String, Perturbation>,
+    wins: isize,
+    losses: isize,
+) {
+    let score = (wins - losses) as f64;
 
     for (name, p) in params.iter_mut() {
         let d = &deltas[name];
-        let gradient_estimate = centered_score / (2.0 * d.delta * d.c_k);
-        p.value = (p.value + d.a_k * gradient_estimate).clamp(p.min, p.max);
+        let increment = d.a_k * d.c_k * score * d.delta;
+        p.value = (p.value + increment).clamp(p.min, p.max);
     }
 }
