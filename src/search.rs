@@ -324,9 +324,18 @@ impl Search {
         };
 
         if !is_pv
+            && !in_check
+            && depth < PARAMS.rfp_max_depth()
+            && eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32)
+        {
+            if inserted { self.repetition_table.remove(&zobrist_hash); }
+            return eval;
+        }
+
+        if !is_pv
+            && !in_check
             && eval >= beta
             && eval >= beta + PARAMS.nmp_offset() - PARAMS.nmp_margin_per_depth() * depth as i32
-            && !in_check
             && (board.occupancy(board.side_to_move)
                 ^ board.pieces_color(Piece::Pawn, board.side_to_move))
             .count_ones()

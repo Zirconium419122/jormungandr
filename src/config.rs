@@ -20,7 +20,7 @@ pub const PARAMS: &SearchParams = unsafe { &*(&raw const SEARCH_PARAMS) };
 macro_rules! search_params {
     ($($name:ident: $type:ident = $default:expr, $min:expr, $max:expr;)*) => {
         pub struct SearchParams {
-            $(pub $name: $type,)*
+            $($name: $type,)*
         }
 
         pub static mut SEARCH_PARAMS: SearchParams = SearchParams {
@@ -62,5 +62,7 @@ macro_rules! search_params {
 search_params! {
     nmp_offset: i32 = 135, 100, 200;
     nmp_margin_per_depth: i32 = 15, 10, 20;
+    rfp_max_depth: u8 = 8, 5, 10;
+    rfp_margin: i32 = 75, 50, 150;
     futility_margin: i32 = 170, 100, 200;
 }
