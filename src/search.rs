@@ -159,7 +159,7 @@ impl Search {
             let (mut alpha, mut beta) = if depth >= 5 {
                 (evaluation - delta, evaluation + delta)
             } else {
-                (i32::MIN, i32::MAX)
+                (-i32::MAX, i32::MAX)
             };
 
             loop {
