@@ -99,11 +99,11 @@ impl Eval<'_> {
 
             if on_file > 1 {
                 let doubles = on_file - 1;
-                score -= doubles * s(20, 40);
+                score -= doubles * s(17, 39);
             }
 
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {
-                score -= s(10, 20);
+                score -= s(5, 12);
             }
 
             for pawn in pawns & file {
@@ -121,11 +121,11 @@ impl Eval<'_> {
         let mut score = 0;
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
-            score += s(30, 80);
+            score += s(12, 63);
         }
 
         if self.board.pieces_color(Piece::Knight, color).count_ones() >= 2 {
-            score += s(5, -10);
+            score += s(21, -11);
         }
 
         if color == Color::White { score } else { -score }
