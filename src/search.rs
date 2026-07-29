@@ -344,7 +344,7 @@ impl Search {
             if let Ok(node_board) = board.make_null_move_new() {
                 let mut node_pv = [ChessMove::NULL_MOVE; 16];
 
-                let reduction = 4 + depth / 4;
+                let reduction = 4 + depth / 4 + 3.min((eval - beta) / 256) as u8;
 
                 let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
 
