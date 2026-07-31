@@ -99,11 +99,11 @@ impl Eval<'_> {
 
             if on_file > 1 {
                 let doubles = on_file - 1;
-                score -= doubles * s(17, 39);
+                score += doubles * s(-17, -39);
             }
 
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {
-                score -= s(5, 12);
+                score += s(-5, -12);
             }
 
             for pawn in pawns & file {
