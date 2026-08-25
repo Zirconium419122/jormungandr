@@ -17,8 +17,8 @@ pub const fn s(mg: i32, eg: i32) -> i32 {
     mg + (eg << 16)
 }
 
-pub const PIECE_VALUES_MG: [i32; 6] = [100, 310, 350, 500, 900, 0];
-pub const PIECE_VALUES_EG: [i32; 6] = [100, 310, 350, 500, 900, 0];
+pub const PIECE_VALUES_MG: [i32; 6] = [100, 314, 343, 508, 910, 0];
+pub const PIECE_VALUES_EG: [i32; 6] = [ 77, 314, 331, 508, 941, 0];
 
 pub const PAWN_PASSED: [i32; 8] = [
     s(  0,   0), s(-20,  20), s(-20,  20), s(-20,  20),
@@ -98,8 +98,7 @@ impl Eval<'_> {
             let on_file = (pawns & file).count_ones() as i32;
 
             if on_file > 1 {
-                let doubles = on_file - 1;
-                score += doubles * s(-17, -39);
+                score += on_file * s(-7, -33);
             }
 
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {
@@ -122,10 +121,6 @@ impl Eval<'_> {
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
             score += s(12, 63);
-        }
-
-        if self.board.pieces_color(Piece::Knight, color).count_ones() >= 2 {
-            score += s(21, -11);
         }
 
         if color == Color::White { score } else { -score }
