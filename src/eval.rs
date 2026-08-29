@@ -17,12 +17,12 @@ pub const fn s(mg: i32, eg: i32) -> i32 {
     mg + (eg << 16)
 }
 
-pub const PIECE_VALUES_MG: [i32; 6] = [100, 314, 343, 508, 910, 0];
-pub const PIECE_VALUES_EG: [i32; 6] = [ 77, 314, 331, 508, 941, 0];
+pub const PIECE_VALUES_MG: [i32; 6] = [100, 325, 336, 504, 935, 0];
+pub const PIECE_VALUES_EG: [i32; 6] = [100, 308, 326, 516, 974, 0];
 
 pub const PAWN_PASSED: [i32; 8] = [
-    s(  0,   0), s(-20,  20), s(-20,  20), s(-20,  20),
-    s(  0,  80), s( 40, 120), s( 80, 160), s(  0,   0),
+    s(  0,   0), s(-27,  10), s(-25,   2), s(-20,  11),
+    s( -5,  53), s( 29, 107), s( 92, 170), s(  0,   0),
 ];
 
 pub struct Eval<'a> {
@@ -94,15 +94,15 @@ impl Eval<'_> {
         let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
         let mut score = 0;
 
+        let doubled = match color {
+            Color::White => (pawns << 8) & pawns,
+            Color::Black => (pawns >> 8) & pawns,
+        };
+        score += doubled.count_ones() as i32 * s(-11, -36);
+
         for (i, file) in FILES.iter().enumerate() {
-            let on_file = (pawns & file).count_ones() as i32;
-
-            if on_file > 1 {
-                score += on_file * s(-7, -33);
-            }
-
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {
-                score += s(-5, -12);
+                score += s(-9, -5);
             }
 
             for pawn in pawns & file {
@@ -120,7 +120,7 @@ impl Eval<'_> {
         let mut score = 0;
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
-            score += s(12, 63);
+            score += s(20, 60);
         }
 
         if color == Color::White { score } else { -score }
