@@ -156,7 +156,7 @@ impl Search {
         for depth in 1..=self.search_depth {
             let mut delta = 16;
 
-            let (mut alpha, mut beta) = if depth >= 5 {
+            let (mut alpha, mut beta) = if depth >= 6 {
                 (evaluation - delta, evaluation + delta)
             } else {
                 (-i32::MAX, i32::MAX)
@@ -521,9 +521,7 @@ impl Search {
                 if let Some(captured) = board.get_piece(mv.to) {
                     let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
 
-                    if futility_score <= alpha
-                        && !node_board.in_check()
-                        && mv.promotion().is_none()
+                    if futility_score <= alpha && !node_board.in_check() && mv.promotion().is_none()
                     {
                         max = max.max(futility_score);
                         continue;

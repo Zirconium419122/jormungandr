@@ -4,7 +4,8 @@ use chessframe::{
     color::Color,
     file::File,
     magic::{
-        FILES, PASSED_PAWN, get_adjacent_files, get_bishop_moves, get_knight_moves, get_rook_moves,
+        FILES, PASSED_PAWN, get_adjacent_files, get_bishop_moves, get_file, get_knight_moves,
+        get_rank, get_rook_moves,
     },
     piece::{PIECES, Piece},
     square::Square,
@@ -78,6 +79,9 @@ impl Eval<'_> {
         score += self.piece_combination_score(Color::White);
         score += self.piece_combination_score(Color::Black);
 
+        score += self.king_safety_score(Color::White);
+        score += self.king_safety_score(Color::Black);
+
         score += mobility_score;
 
         score = (mg_score(score) as i32 * (256 - game_phase) + eg_score(score) as i32 * game_phase) / 256;
@@ -121,6 +125,69 @@ impl Eval<'_> {
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
             score += s(20, 60);
+        }
+
+        if color == Color::White { score } else { -score }
+    }
+
+    pub fn king_safety_score(&self, color: Color) -> i32 {
+        let king_square = match self
+            .board
+            .pieces_color(Piece::King, color)
+            .into_iter()
+            .next()
+        {
+            Some(square) => square,
+            None => return 0,
+        };
+
+        let friendly_pawns = self.board.pieces_color(Piece::Pawn, color);
+        let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
+        let enemy_major_pieces = self.board.pieces_color(Piece::Rook, !color) != EMPTY
+            || self.board.pieces_color(Piece::Queen, !color) != EMPTY;
+
+        let mut shield_mask = EMPTY;
+
+        if let Some(one_ahead) = king_square.forward(color) {
+            shield_mask |= get_rank(one_ahead.rank());
+
+            if let Some(two_ahead) = one_ahead.forward(color) {
+                shield_mask |= get_rank(two_ahead.rank());
+            }
+        }
+
+        let mut score = 0;
+
+        let files: &[File] = match king_square.file() {
+            File::A => &[File::A, File::B],
+            File::H => &[File::G, File::H],
+            f => &[f.left(), f, f.right()],
+        };
+
+        for &file in files {
+            let file_bitboard = get_file(file);
+
+            if friendly_pawns & file_bitboard & shield_mask == EMPTY {
+                score += s(-10, 0);
+            }
+
+            let friendly_file = friendly_pawns & file_bitboard;
+            let enemy_file = enemy_pawns & file_bitboard;
+
+            let open_file = friendly_file == EMPTY && enemy_file == EMPTY;
+            let half_open_file = friendly_file == EMPTY && enemy_file != EMPTY;
+
+            if open_file {
+                score += s(-25, -5);
+                if enemy_major_pieces {
+                    score += s(-15, -3);
+                }
+            } else if half_open_file {
+                score += s(-15, -3);
+                if enemy_major_pieces {
+                    score += s(-5, -1);
+                }
+            }
         }
 
         if color == Color::White { score } else { -score }
