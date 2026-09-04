@@ -168,7 +168,7 @@ impl Eval<'_> {
             let file_bitboard = get_file(file);
 
             if friendly_pawns & file_bitboard & shield_mask == EMPTY {
-                score += s(-10, 0);
+                score += s(-16, 8);
             }
 
             let friendly_file = friendly_pawns & file_bitboard;
@@ -178,14 +178,14 @@ impl Eval<'_> {
             let half_open_file = friendly_file == EMPTY && enemy_file != EMPTY;
 
             if open_file {
-                score += s(-25, -5);
+                score += s(-27, -2);
                 if enemy_major_pieces {
-                    score += s(-15, -3);
+                    score += s(-12, -6);
                 }
             } else if half_open_file {
-                score += s(-15, -3);
+                score += s(-19, 6);
                 if enemy_major_pieces {
-                    score += s(-5, -1);
+                    score += s(-5, 3);
                 }
             }
         }
