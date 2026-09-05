@@ -13,6 +13,13 @@ use chessframe::{
 
 use crate::piecesquaretable::PieceSquareTable;
 
+#[derive(PartialEq, Eq)]
+enum FileStatus {
+    Closed,
+    HalfOpen,
+    Open,
+}
+
 #[inline(always)]
 pub const fn s(mg: i32, eg: i32) -> i32 {
     mg + (eg << 16)
@@ -79,6 +86,9 @@ impl Eval<'_> {
         score += self.piece_combination_score(Color::White);
         score += self.piece_combination_score(Color::Black);
 
+        score += self.rook_file_score(Color::White);
+        score += self.rook_file_score(Color::Black);
+
         score += self.king_safety_score(Color::White);
         score += self.king_safety_score(Color::Black);
 
@@ -130,6 +140,38 @@ impl Eval<'_> {
         if color == Color::White { score } else { -score }
     }
 
+    fn file_status(friendly_pawns: BitBoard, enemy_pawns: BitBoard, file: File) -> FileStatus {
+        let file_bitboard = get_file(file);
+        let friendly_file = friendly_pawns & file_bitboard;
+        let enemy_file = enemy_pawns & file_bitboard;
+
+        if friendly_file == EMPTY && enemy_file == EMPTY {
+            FileStatus::Open
+        } else if friendly_file == EMPTY && enemy_file != EMPTY {
+            FileStatus::HalfOpen
+        } else {
+            FileStatus::Closed
+        }
+    }
+
+    pub fn rook_file_score(&self, color: Color) -> i32 {
+        let friendly_pawns = self.board.pieces_color(Piece::Pawn, color);
+        let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
+        let rooks = self.board.pieces_color(Piece::Rook, color);
+
+        let mut score = 0;
+
+        for rook_square in rooks {
+            match Self::file_status(friendly_pawns, enemy_pawns, rook_square.file()) {
+                FileStatus::Open => score += s(25, 10),
+                FileStatus::HalfOpen => score += s(12, 5),
+                FileStatus::Closed => {},
+            }
+        }
+
+        score
+    }
+
     pub fn king_safety_score(&self, color: Color) -> i32 {
         let king_square = match self
             .board
@@ -171,22 +213,20 @@ impl Eval<'_> {
                 score += s(-16, 8);
             }
 
-            let friendly_file = friendly_pawns & file_bitboard;
-            let enemy_file = enemy_pawns & file_bitboard;
-
-            let open_file = friendly_file == EMPTY && enemy_file == EMPTY;
-            let half_open_file = friendly_file == EMPTY && enemy_file != EMPTY;
-
-            if open_file {
-                score += s(-27, -2);
-                if enemy_major_pieces {
-                    score += s(-12, -6);
-                }
-            } else if half_open_file {
-                score += s(-19, 6);
-                if enemy_major_pieces {
-                    score += s(-5, 3);
-                }
+            match Self::file_status(friendly_pawns, enemy_pawns, file) {
+                FileStatus::Open => {
+                    score += s(-27, -2);
+                    if enemy_major_pieces {
+                        score += s(-12, -6);
+                    }
+                },
+                FileStatus::HalfOpen => {
+                    score += s(-19, 6);
+                    if enemy_major_pieces {
+                        score += s(-5, 3);
+                    }
+                },
+                FileStatus::Closed => {},
             }
         }
 
