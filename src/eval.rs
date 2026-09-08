@@ -163,8 +163,8 @@ impl Eval<'_> {
 
         for rook_square in rooks {
             match Self::file_status(friendly_pawns, enemy_pawns, rook_square.file()) {
-                FileStatus::Open => score += s(25, 10),
-                FileStatus::HalfOpen => score += s(12, 5),
+                FileStatus::Open => score += s(12, 5),
+                FileStatus::HalfOpen => score += s(5, 3),
                 FileStatus::Closed => {},
             }
         }
@@ -210,20 +210,20 @@ impl Eval<'_> {
             let file_bitboard = get_file(file);
 
             if friendly_pawns & file_bitboard & shield_mask == EMPTY {
-                score += s(-16, 8);
+                score += s(-24, 14);
             }
 
             match Self::file_status(friendly_pawns, enemy_pawns, file) {
                 FileStatus::Open => {
-                    score += s(-27, -2);
+                    score += s(-29, -1);
                     if enemy_major_pieces {
-                        score += s(-12, -6);
+                        score += s(-12, -5);
                     }
                 },
                 FileStatus::HalfOpen => {
-                    score += s(-19, 6);
+                    score += s(-18, 8);
                     if enemy_major_pieces {
-                        score += s(-5, 3);
+                        score += s(-6, 6);
                     }
                 },
                 FileStatus::Closed => {},
