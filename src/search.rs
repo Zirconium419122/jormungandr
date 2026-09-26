@@ -389,8 +389,8 @@ impl Search {
                     // reduction capture: 0 + log_3(depth) * log_3(legal_moves) * 2 / 5
 
                     let mut reduction = REDUCTIONS[depth.min(31) as usize][legal_moves.min(31) as usize];
-                    reduction -= is_pv as u8;
-                    reduction -= is_root as u8;
+                    reduction = reduction.saturating_sub(is_pv as u8);
+                    reduction = reduction.saturating_sub(is_root as u8);
                     reduction += (!improving) as u8;
 
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
@@ -464,7 +464,7 @@ impl Search {
         if inserted { self.repetition_table.remove(&zobrist_hash); }
 
         if legal_moves == 0 {
-            if board.in_check() {
+            if in_check {
                 return -Eval::MATE_SCORE + ply as i32;
             } else {
                 return 0;
@@ -498,9 +498,26 @@ impl Search {
         max
     }
 
-    fn search_captures(&mut self, board: &Board, mut alpha: i32, beta: i32, ply: u8) -> i32 {
+    fn search_captures(&mut self, board: &Board, mut alpha: i32, mut beta: i32, ply: u8) -> i32 {
         self.seldepth = self.seldepth.max(ply);
         self.nodes += 1;
+
+        let is_root = ply == 0;
+
+        let zobrist_hash = board.hash();
+
+        if !is_root {
+            if board.is_fifty_move() || self.repetition_table.contains(&zobrist_hash) {
+                return 0;
+            }
+
+            alpha = alpha.max(-Eval::MATE_SCORE + ply as i32);
+            beta = beta.min(Eval::MATE_SCORE - ply as i32 - 1);
+
+            if alpha >= beta {
+                return alpha;
+            }
+        }
 
         let stand_pat = Eval::new(board).eval();
         if stand_pat >= beta {
@@ -518,20 +535,17 @@ impl Search {
         self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, ChessMove::NULL_MOVE, ply);
         for mv in moves {
             if let Ok(node_board) = board.make_move_new(mv) {
-                if let Some(captured) = board.get_piece(mv.to) {
+                if let Some(captured) = board.get_piece(mv.to)
+                    && !node_board.in_check()
+                    && mv.promotion().is_none()
+                {
                     let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
 
-                    if futility_score <= alpha && !node_board.in_check() && mv.promotion().is_none()
-                    {
-                        max = max.max(futility_score);
+                    if futility_score <= alpha {
                         continue;
                     }
 
-                    if futility_base <= alpha
-                        && !node_board.in_check()
-                        && MoveSorter::see(board, mv) < 0
-                    {
-                        max = max.max(futility_base);
+                    if MoveSorter::see(board, mv) < 0 {
                         continue;
                     }
                 }
