@@ -503,6 +503,7 @@ impl Search {
         self.nodes += 1;
 
         let is_root = ply == 0;
+        let in_check = board.in_check();
 
         let zobrist_hash = board.hash();
 
@@ -519,34 +520,72 @@ impl Search {
             }
         }
 
-        let stand_pat = Eval::new(board).eval();
-        if stand_pat >= beta {
-            return stand_pat;
-        }
-        if stand_pat > alpha {
-            alpha = stand_pat;
+        // let entry = self.transposition_table.probe(zobrist_hash);
+        //
+        // let tt_mv = entry.map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
+        //
+        // if let Some(entry) = entry
+        //     && !is_pv
+        // {
+        //     let corrected_score = Self::correct_mate_score(entry.score, ply);
+        //
+        //     match entry.bound {
+        //         Bound::Exact => return corrected_score,
+        //         Bound::Lower if corrected_score >= beta => return corrected_score,
+        //         Bound::Upper if corrected_score <= alpha => return corrected_score,
+        //         _ => {},
+        //     }
+        // }
+
+        let stand_pat = if in_check {
+            i32::MIN
+        } else {
+            Eval::new(board).eval()
+        };
+
+        if !in_check {
+            if stand_pat >= beta {
+                return stand_pat;
+            }
+            if stand_pat > alpha {
+                alpha = stand_pat;
+            }
         }
 
+        let mut legal_moves = 0;
         let mut max = stand_pat;
 
         let futility_base = stand_pat + PARAMS.futility_margin();
 
-        let mut moves = board.generate_moves_vec(board.occupancy(!board.side_to_move));
+        // const DELTA: i32 = 1000;
+        // if stand_pat + DELTA < alpha {
+        //     return stand_pat;
+        // }
+
+        let mut moves = if in_check {
+            board.generate_moves_vec(!EMPTY)
+        } else {
+            board.generate_moves_vec(board.occupancy(!board.side_to_move))
+        };
         self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, ChessMove::NULL_MOVE, ply);
         for mv in moves {
             if let Ok(node_board) = board.make_move_new(mv) {
-                if let Some(captured) = board.get_piece(mv.to)
-                    && !node_board.in_check()
-                    && mv.promotion().is_none()
-                {
-                    let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
+                legal_moves += 1;
 
-                    if futility_score <= alpha {
-                        continue;
-                    }
+                if !in_check {
+                    if let Some(captured) = board.get_piece(mv.to)
+                        && !node_board.in_check()
+                        && mv.promotion().is_none()
+                    {
+                        let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
 
-                    if MoveSorter::see(board, mv) < 0 {
-                        continue;
+                        if futility_score <= alpha {
+                            continue;
+                        }
+
+                        if MoveSorter::see(board, mv) < 0 {
+                            continue;
+                        }
                     }
                 }
 
@@ -563,6 +602,10 @@ impl Search {
                     return score;
                 }
             }
+        }
+
+        if legal_moves == 0 && in_check {
+            return -Eval::MATE_SCORE + ply as i32;
         }
 
         max
