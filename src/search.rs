@@ -502,6 +502,7 @@ impl Search {
         self.seldepth = self.seldepth.max(ply);
         self.nodes += 1;
 
+        let is_pv = alpha != beta - 1;
         let is_root = ply == 0;
         let in_check = board.in_check();
 
@@ -520,27 +521,33 @@ impl Search {
             }
         }
 
-        // let entry = self.transposition_table.probe(zobrist_hash);
-        //
-        // let tt_mv = entry.map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
-        //
-        // if let Some(entry) = entry
-        //     && !is_pv
-        // {
-        //     let corrected_score = Self::correct_mate_score(entry.score, ply);
-        //
-        //     match entry.bound {
-        //         Bound::Exact => return corrected_score,
-        //         Bound::Lower if corrected_score >= beta => return corrected_score,
-        //         Bound::Upper if corrected_score <= alpha => return corrected_score,
-        //         _ => {},
-        //     }
-        // }
+        let entry = self.transposition_table.probe(zobrist_hash);
+
+        let tt_mv = entry.map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
+
+        if let Some(entry) = entry
+            && !is_pv
+        {
+            let corrected_score = Self::correct_mate_score(entry.score, ply);
+
+            match entry.bound {
+                Bound::Exact => return corrected_score,
+                Bound::Lower if corrected_score >= beta => return corrected_score,
+                Bound::Upper if corrected_score <= alpha => return corrected_score,
+                _ => {},
+            }
+        }
+
+        let eval = if let Some(entry) = entry {
+            entry.eval
+        } else {
+            Eval::new(board).eval()
+        };
 
         let stand_pat = if in_check {
             i32::MIN
         } else {
-            Eval::new(board).eval()
+            eval
         };
 
         if !in_check {
@@ -552,8 +559,10 @@ impl Search {
             }
         }
 
+        let original_alpha = alpha;
         let mut legal_moves = 0;
         let mut max = stand_pat;
+        let mut best_move = ChessMove::NULL_MOVE;
 
         let futility_base = stand_pat + PARAMS.futility_margin();
 
@@ -567,7 +576,7 @@ impl Search {
         } else {
             board.generate_moves_vec(board.occupancy(!board.side_to_move))
         };
-        self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, ChessMove::NULL_MOVE, ply);
+        self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
         for mv in moves {
             if let Ok(node_board) = board.make_move_new(mv) {
                 legal_moves += 1;
@@ -593,12 +602,23 @@ impl Search {
 
                 if score > max {
                     max = score;
+                    best_move = mv;
 
                     if score > alpha {
                         alpha = score;
                     }
                 }
                 if score >= beta {
+                    self.transposition_table.store(
+                        zobrist_hash,
+                        0,
+                        ply,
+                        score,
+                        eval,
+                        mv,
+                        Bound::Lower,
+                    );
+
                     return score;
                 }
             }
@@ -606,6 +626,30 @@ impl Search {
 
         if legal_moves == 0 && in_check {
             return -Eval::MATE_SCORE + ply as i32;
+        }
+
+        if best_move != ChessMove::NULL_MOVE {
+            if max <= original_alpha {
+                self.transposition_table.store(
+                    zobrist_hash,
+                    0,
+                    ply,
+                    max,
+                    eval,
+                    best_move,
+                    Bound::Upper,
+                );
+            } else {
+                self.transposition_table.store(
+                    zobrist_hash,
+                    0,
+                    ply,
+                    max,
+                    eval,
+                    best_move,
+                    Bound::Exact,
+                );
+            }
         }
 
         max
