@@ -105,12 +105,24 @@ impl MoveSorter {
     pub fn see(board: &Board, mv: ChessMove) -> i32 {
         let target = mv.to;
 
-        let victim = match board.get_piece(target) {
-            Some(piece) => piece,
-            None => return 0,
+        let is_en_passant = board.get_piece(mv.from) == Some(Piece::Pawn)
+            && board.get_piece(target).is_none()
+            && mv.from.file() != mv.to.file();
+
+        let victim = if is_en_passant {
+            Piece::Pawn
+        } else {
+            match board.get_piece(target) {
+                Some(piece) => piece,
+                None => return 0,
+            }
         };
 
         let mut occ = board.combined();
+        if is_en_passant {
+            occ.clear_bit(target.wrapping_backward(board.side_to_move));
+        }
+
         let mut side = board.side_to_move;
         let mut gain = [0; 16];
         let mut depth = 0;
@@ -125,6 +137,16 @@ impl MoveSorter {
 
             let (from_square, attacker_piece) =
                 Self::least_valuable_attacker(board, side, attackers);
+
+            if attacker_piece == Piece::King {
+                let mut probe_occ = occ;
+                probe_occ.clear_bit(from_square);
+
+                if !Self::attackers_to(board, target, !side, probe_occ).is_zero() {
+                    break;
+                }
+            }
+
             depth += 1;
 
             gain[depth] = PIECE_VALUES_EG[attacker_piece.to_index()] - gain[depth - 1];
@@ -217,6 +239,38 @@ mod tests {
         assert!(
             MoveSorter::see(&board, mv) == 0,
             "expected SEE to be neutral for a equal pawn capture"
+        );
+    }
+
+    #[test]
+    fn see_is_positive_for_lone_king_attacker() {
+        let fen = "8/8/4p3/3p4/3K4/8/8/7k w - - 0 1";
+        let board = Board::from_fen(fen);
+
+        let mv = ChessMove::new(Square::D4, Square::D5);
+
+        assert!(
+            MoveSorter::see(&board, mv) > 0,
+            "expected SEE to refuse a king capture onto a defended square"
+        );
+    }
+
+    #[test]
+    fn see_is_exact_for_en_passant() {
+        let board = Board::from_fen("8/8/8/Pp6/8/8/8/K6k w - - 0 1");
+        let mv = ChessMove::new(Square::A5, Square::B6);
+
+        assert!(
+            MoveSorter::see(&board, mv) == PIECE_VALUES_EG[Piece::Pawn.to_index()],
+            "expected SEE to win a pawn for an undefended en passant capture"
+        );
+
+        // The rook recaptures through the square of the captured pawn, so the exchange is equal.
+        let board = Board::from_fen("8/8/8/Pp6/8/1r6/8/K6k w - - 0 1");
+
+        assert!(
+            MoveSorter::see(&board, mv) == 0,
+            "expected SEE to be neutral when the en passant capture is recaptured"
         );
     }
 }
