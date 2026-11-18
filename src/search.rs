@@ -100,7 +100,7 @@ pub struct Search {
     evaluation_iteration: i32,
     pv_iteration: Vec<ChessMove>,
 
-    eval_stack: [i32; Search::MAX_PLY as usize],
+    eval_stack: [i32; Search::MAX_PLY as usize + 1],
 
     pub nodes: usize,
     pub seldepth: u8,
@@ -137,7 +137,7 @@ impl Search {
             evaluation_iteration: 1234567890,
             pv_iteration: Vec::new(),
 
-            eval_stack: [0; Search::MAX_PLY as usize],
+            eval_stack: [0; Search::MAX_PLY as usize + 1],
 
             nodes: 0,
             seldepth: 0,
@@ -357,6 +357,21 @@ impl Search {
                     return score;
                 }
             }
+        }
+
+        if !is_pv
+            && !in_check
+            && eval < alpha - 250 * depth as i32
+        {
+            if inserted { self.repetition_table.remove(&zobrist_hash); }
+
+            let score = self.search_captures(board, alpha - 1, alpha, ply);
+
+            if score <= alpha {
+                return score;
+            }
+
+            if inserted { self.repetition_table.insert(zobrist_hash); }
         }
 
         let mut quiets = Vec::with_capacity(8);
