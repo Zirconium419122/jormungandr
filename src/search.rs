@@ -325,7 +325,6 @@ impl Search {
 
         if !is_pv
             && !in_check
-            && depth < PARAMS.rfp_max_depth()
             && eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32)
         {
             if inserted { self.repetition_table.remove(&zobrist_hash); }
@@ -344,7 +343,9 @@ impl Search {
             if let Ok(node_board) = board.make_null_move_new() {
                 let mut node_pv = [ChessMove::NULL_MOVE; 16];
 
-                let reduction = 4 + depth / 4 + 3.min((eval - beta) / 256) as u8;
+                let reduction = (PARAMS.nmp_reduction_base()
+                    + depth as i32 / PARAMS.nmp_reduction_depth_div()
+                    + 3.min((eval - beta) / PARAMS.nmp_eval_divisor())) as u8;
 
                 let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
 
@@ -361,7 +362,7 @@ impl Search {
 
         if !is_pv
             && !in_check
-            && eval < alpha - 250 * depth as i32
+            && eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32
         {
             if inserted { self.repetition_table.remove(&zobrist_hash); }
 
