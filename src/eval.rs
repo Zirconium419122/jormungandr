@@ -165,11 +165,11 @@ impl Eval<'_> {
             match Self::file_status(friendly_pawns, enemy_pawns, rook_square.file()) {
                 FileStatus::Open => score += s(12, 5),
                 FileStatus::HalfOpen => score += s(5, 3),
-                FileStatus::Closed => {},
+                FileStatus::Closed => {}
             }
         }
 
-        score
+        if color == Color::White { score } else { -score }
     }
 
     pub fn king_safety_score(&self, color: Color) -> i32 {
@@ -219,14 +219,14 @@ impl Eval<'_> {
                     if enemy_major_pieces {
                         score += s(-12, -5);
                     }
-                },
+                }
                 FileStatus::HalfOpen => {
                     score += s(-18, 8);
                     if enemy_major_pieces {
                         score += s(-6, 6);
                     }
-                },
-                FileStatus::Closed => {},
+                }
+                FileStatus::Closed => {}
             }
         }
 

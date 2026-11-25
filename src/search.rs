@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    sync::{Arc, LazyLock, Mutex, atomic::AtomicBool},
+    sync::{Arc, Mutex, atomic::AtomicBool},
     time::Instant,
 };
 
@@ -20,19 +20,24 @@ use crate::{
     transposition_table::{Bound, TranspositionTable},
 };
 
-pub static REDUCTIONS: LazyLock<[[u8; 32]; 32]> = LazyLock::new(|| {
+pub type ReductionTable = [[u8; 32]; 32];
+
+pub fn init_reductions() -> ReductionTable {
     let mut reductions = [[0; 32]; 32];
+
+    let base = PARAMS.lmr_base_reduction() as f64 / 100.0;
+    let divisor = PARAMS.lmr_reduction_divisor() as f64 / 100.0;
 
     for depth in 1..32 {
         for moves in 1..32 {
-            let reduction = 1.0 + (depth as f64).log(3.0) * (moves as f64).log(3.0) / 2.0;
+            let reduction = base + (depth as f64).log(3.0) * (moves as f64).log(3.0) / divisor;
 
             reductions[depth][moves] = reduction as u8;
         }
     }
 
     reductions
-});
+}
 
 pub struct SearchInfo {
     pub depth: usize,
@@ -100,6 +105,7 @@ pub struct Search {
     evaluation_iteration: i32,
     pv_iteration: Vec<ChessMove>,
 
+    reductions: ReductionTable,
     eval_stack: [i32; Search::MAX_PLY as usize + 1],
 
     pub nodes: usize,
@@ -137,6 +143,7 @@ impl Search {
             evaluation_iteration: 1234567890,
             pv_iteration: Vec::new(),
 
+            reductions: init_reductions(),
             eval_stack: [0; Search::MAX_PLY as usize + 1],
 
             nodes: 0,
@@ -151,6 +158,8 @@ impl Search {
 
     pub fn start_search(&mut self) {
         let mut evaluation = 0;
+
+        self.reductions = init_reductions();
 
         self.think_timer = Instant::now();
         for depth in 1..=self.search_depth {
@@ -325,54 +334,50 @@ impl Search {
 
         if !is_pv
             && !in_check
-            && eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32)
         {
-            if inserted { self.repetition_table.remove(&zobrist_hash); }
-            return eval;
-        }
+            if eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32) {
+                if inserted { self.repetition_table.remove(&zobrist_hash); }
+                return eval;
+            }
 
-        if !is_pv
-            && !in_check
-            && eval >= beta
-            && eval >= beta + PARAMS.nmp_offset() - PARAMS.nmp_margin_per_depth() * depth as i32
-            && (board.occupancy(board.side_to_move)
-                ^ board.pieces_color(Piece::Pawn, board.side_to_move))
-            .count_ones()
-                != 1
-        {
-            if let Ok(node_board) = board.make_null_move_new() {
-                let mut node_pv = [ChessMove::NULL_MOVE; 16];
+            if eval >= beta
+                && eval >= beta + PARAMS.nmp_offset() - PARAMS.nmp_margin_per_depth() * depth as i32
+                && (board.occupancy(board.side_to_move)
+                    ^ board.pieces_color(Piece::Pawn, board.side_to_move))
+                .count_ones()
+                    != 1
+            {
+                if let Ok(node_board) = board.make_null_move_new() {
+                    let mut node_pv = [ChessMove::NULL_MOVE; 16];
 
-                let reduction = (PARAMS.nmp_reduction_base()
-                    + depth as i32 / PARAMS.nmp_reduction_depth_div()
-                    + 3.min((eval - beta) / PARAMS.nmp_eval_divisor())) as u8;
+                    let reduction = (PARAMS.nmp_reduction_base()
+                        + depth as i32 / PARAMS.nmp_reduction_depth_div()
+                        + 3.min((eval - beta) / PARAMS.nmp_eval_divisor())) as u8;
 
-                let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
+                    let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
 
-                if score >= beta {
-                    if Eval::mate_score(score) {
-                        score = beta;
+                    if score >= beta {
+                        if Eval::mate_score(score) {
+                            score = beta;
+                        }
+
+                        if inserted { self.repetition_table.remove(&zobrist_hash); }
+                        return score;
                     }
-
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
-                    return score;
                 }
             }
-        }
 
-        if !is_pv
-            && !in_check
-            && eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32
-        {
-            if inserted { self.repetition_table.remove(&zobrist_hash); }
+            if eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32 {
+                if inserted { self.repetition_table.remove(&zobrist_hash); }
 
-            let score = self.search_captures(board, alpha - 1, alpha, ply);
+                let score = self.search_captures(board, alpha - 1, alpha, ply);
 
-            if score <= alpha {
-                return score;
+                if score <= alpha {
+                    return score;
+                }
+
+                if inserted { self.repetition_table.insert(zobrist_hash); }
             }
-
-            if inserted { self.repetition_table.insert(zobrist_hash); }
         }
 
         let mut quiets = Vec::with_capacity(8);
@@ -404,7 +409,7 @@ impl Search {
                     // reduction quiet:   1 + log_3(depth) * log_3(legal_moves) * 1 / 2
                     // reduction capture: 0 + log_3(depth) * log_3(legal_moves) * 2 / 5
 
-                    let mut reduction = REDUCTIONS[depth.min(31) as usize][legal_moves.min(31) as usize];
+                    let mut reduction = self.reductions[depth.min(31) as usize][legal_moves.min(31) as usize];
                     reduction = reduction.saturating_sub(is_pv as u8);
                     reduction = reduction.saturating_sub(is_root as u8);
                     reduction += (!improving) as u8;
