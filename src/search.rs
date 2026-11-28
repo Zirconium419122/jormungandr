@@ -414,6 +414,14 @@ impl Search {
                     reduction = reduction.saturating_sub(is_root as u8);
                     reduction += (!improving) as u8;
 
+                    if self.move_sorter.lock().unwrap().history
+                        [board.get_piece(mv.from).unwrap().to_index()][mv.to.to_index()]
+                        as i32
+                        <= PARAMS.lmr_bad_history_threshold()
+                    {
+                        reduction = reduction.saturating_add(1);
+                    }
+
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
 
                     score = -self.search(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut node_pv);
