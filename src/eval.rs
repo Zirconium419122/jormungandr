@@ -108,11 +108,15 @@ impl Eval<'_> {
         let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
         let mut score = 0;
 
-        let doubled = match color {
-            Color::White => (pawns << 8) & pawns,
-            Color::Black => (pawns >> 8) & pawns,
+        let doubled = |ranks_apart: usize| {
+            let shifted = match color {
+                Color::White => pawns << (ranks_apart * 8),
+                Color::Black => pawns >> (ranks_apart * 8),
+            };
+            (shifted & pawns).count_ones()
         };
-        score += doubled.count_ones() as i32 * s(-11, -36);
+
+        score += doubled(1) as i32 * s(-11, -36);
 
         for (i, file) in FILES.iter().enumerate() {
             if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {

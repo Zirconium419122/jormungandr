@@ -60,19 +60,19 @@ macro_rules! search_params {
 }
 
 search_params! {
-    nmp_offset: i32 = 120, 100, 200;
+    nmp_offset: i32 = 117, 100, 200;
     nmp_margin_per_depth: i32 = 15, 10, 20;
-    nmp_reduction_base: i32 = 3, 2, 6;
+    nmp_reduction_base: i32 = 4, 2, 6;
     nmp_reduction_depth_div: i32 = 5, 2, 8;
-    nmp_eval_divisor: i32 = 250, 100, 400;
+    nmp_eval_divisor: i32 = 244, 100, 400;
 
-    rfp_margin: i32 = 91, 50, 150;
+    rfp_margin: i32 = 94, 50, 150;
 
-    razoring_margin_per_depth: i32 = 165, 100, 400;
+    razoring_margin_per_depth: i32 = 145, 100, 400;
 
-    lmr_base_reduction: i32 = 99, 50, 150;
-    lmr_reduction_divisor: i32 = 204, 100, 400;
-    lmr_bad_history_threshold: i32 = -1500, -6000, -1;
+    lmr_base_reduction: i32 = 92, 50, 150;
+    lmr_reduction_divisor: i32 = 215, 100, 400;
+    lmr_bad_history_threshold: i32 = -1421, -6000, -1;
 
-    futility_margin: i32 = 170, 100, 200;
+    futility_margin: i32 = 168, 100, 200;
 }
