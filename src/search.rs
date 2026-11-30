@@ -275,7 +275,7 @@ impl Search {
 
         let original_alpha = alpha;
         let mut legal_moves: u8 = 0;
-        let mut max = i32::MIN;
+        let mut max = -i32::MAX;
         let mut best_move = ChessMove::NULL_MOVE;
 
         let inserted = self.repetition_table.insert(zobrist_hash);
@@ -283,6 +283,12 @@ impl Search {
         let entry = self.transposition_table.probe(zobrist_hash);
 
         let tt_mv = entry.map_or(ChessMove::NULL_MOVE, |entry| entry.mv);
+        let is_quiet = |mv: ChessMove| {
+            !board.combined().is_set(mv.to)
+                && mv.promotion().is_none()
+                && (board.en_passant_square() != Some(mv.to)
+                    || board.get_piece(mv.from) != Some(Piece::Pawn))
+        };
 
         if let Some(entry) = entry
             && entry.depth >= depth
@@ -299,10 +305,12 @@ impl Search {
                 Bound::Lower if corrected_score >= beta => {
                     if inserted { self.repetition_table.remove(&zobrist_hash); }
 
-                    if !board.combined().is_set(tt_mv.to) {
+                    if is_quiet(tt_mv)
+                        && let Some(piece) = board.get_piece(tt_mv.from)
+                    {
                         self.move_sorter.lock().unwrap().update_history(
                             tt_mv.to,
-                            unsafe { board.get_piece(tt_mv.from).unwrap_unchecked() },
+                            piece,
                             depth as i16 * depth as i16,
                         );
                     }
@@ -382,29 +390,47 @@ impl Search {
 
         let mut quiets = Vec::with_capacity(8);
 
+        let can_prune_quiets = !is_root && !is_pv && !in_check;
+
+        // Weiss's move-count thresholds scale with the remaining depth.
+        let depth_squared = (depth as u16).pow(2);
+        let lmp_move_limit = if improving { 2 + depth_squared } else { depth_squared / 2 };
+        let mut skip_quiets = false;
+
         let mut moves = board.generate_moves_vec(!EMPTY);
         self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
         for mv in moves {
-            if let Ok(node_board) = board.make_move_new(mv) {
-                let mut node_pv = [ChessMove::NULL_MOVE; 16];
+            let quiet = is_quiet(mv);
 
-                let is_quiet = !board.combined().is_set(mv.to);
-                if is_quiet {
+            if skip_quiets && quiet && mv != tt_mv {
+                continue;
+            }
+
+            if let Ok(node_board) = board.make_move_new(mv) {
+                legal_moves += 1;
+
+                if !skip_quiets
+                    && can_prune_quiets
+                    && legal_moves as u16 > lmp_move_limit
+                    && !Eval::mate_score(max)
+                {
+                    skip_quiets = true;
+                }
+
+                if quiet {
                     quiets.push(mv);
                 }
 
-                legal_moves += 1;
-
                 let new_depth = depth - 1 + node_board.in_check() as u8;
+                let mut node_pv = [ChessMove::NULL_MOVE; 16];
 
-                let mut score = i32::MIN;
+                let mut score = -i32::MAX;
 
                 // Don't reduce on captures, promotions and checks, because of instabilities.
                 if depth >= 3
                     && legal_moves >= 3
-                    && is_quiet
+                    && quiet
                     && !node_board.in_check()
-                    && mv.promotion().is_none()
                 {
                     // reduction quiet:   1 + log_3(depth) * log_3(legal_moves) * 1 / 2
                     // reduction capture: 0 + log_3(depth) * log_3(legal_moves) * 2 / 5
@@ -413,14 +439,6 @@ impl Search {
                     reduction = reduction.saturating_sub(is_pv as u8);
                     reduction = reduction.saturating_sub(is_root as u8);
                     reduction += (!improving) as u8;
-
-                    if self.move_sorter.lock().unwrap().history
-                        [board.get_piece(mv.from).unwrap().to_index()][mv.to.to_index()]
-                        as i32
-                        <= PARAMS.lmr_bad_history_threshold()
-                    {
-                        reduction = reduction.saturating_add(1);
-                    }
 
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
 
@@ -460,7 +478,7 @@ impl Search {
                     );
                     if inserted { self.repetition_table.remove(&zobrist_hash); }
 
-                    if is_quiet {
+                    if quiet {
                         self.move_sorter.lock().unwrap().update_history(
                             mv.to,
                             unsafe { board.get_piece(mv.from).unwrap_unchecked() },
@@ -574,7 +592,7 @@ impl Search {
         };
 
         let stand_pat = if in_check {
-            i32::MIN
+            -i32::MAX
         } else {
             eval
         };

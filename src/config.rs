@@ -72,7 +72,6 @@ search_params! {
 
     lmr_base_reduction: i32 = 92, 50, 150;
     lmr_reduction_divisor: i32 = 215, 100, 400;
-    lmr_bad_history_threshold: i32 = -1421, -6000, -1;
 
     futility_margin: i32 = 168, 100, 200;
 }

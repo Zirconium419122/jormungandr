@@ -62,15 +62,24 @@ impl MoveSorter {
     }
 
     pub fn sort_moves(&self, board: &Board, moves: &mut [ChessMove], tt_move: ChessMove, ply: u8) {
-        let mut scored: Vec<(i32, ChessMove)> = moves
-            .iter()
-            .map(|&mv| (self.score_move(board, mv, tt_move, ply), mv))
-            .collect();
+        let mut inline = [(0, ChessMove::NULL_MOVE); 64];
+        let mut overflow;
+
+        let scored = match inline.get_mut(..moves.len()) {
+            Some(scored) => scored,
+            None => {
+                overflow = vec![(0, ChessMove::NULL_MOVE); moves.len()];
+                overflow.as_mut_slice()
+            }
+        };
+
+        for (entry, &mv) in scored.iter_mut().zip(moves.iter()) {
+            *entry = (self.score_move(board, mv, tt_move, ply), mv);
+        }
 
         scored.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-
-        for (i, (_, mv)) in scored.into_iter().enumerate() {
-            moves[i] = mv;
+        for (mv, &(_, ordered)) in moves.iter_mut().zip(scored.iter()) {
+            *mv = ordered;
         }
     }
 
