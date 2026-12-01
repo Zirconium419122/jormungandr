@@ -3,10 +3,7 @@ use chessframe::{
     board::Board,
     color::Color,
     file::File,
-    magic::{
-        PASSED_PAWN, get_bishop_moves, get_knight_moves,
-        get_rank, get_rook_moves,
-    },
+    magic::{PASSED_PAWN, get_bishop_moves, get_knight_moves, get_rank, get_rook_moves},
     piece::{PIECES, Piece},
     square::Square,
 };
@@ -45,7 +42,8 @@ impl Eval<'_> {
         let mut pawn_files = [0; 2];
 
         for color in [Color::White, Color::Black] {
-            pawn_files[color.to_index()] = Self::pawn_file_mask(board.pieces_color(Piece::Pawn, color));
+            pawn_files[color.to_index()] =
+                Self::pawn_file_mask(board.pieces_color(Piece::Pawn, color));
         }
 
         Eval { board, pawn_files }
@@ -75,15 +73,13 @@ impl Eval<'_> {
             let material = Self::piece_value(piece);
 
             for square in self.board.pieces_color(piece, Color::White) {
-                score +=
-                    material + PieceSquareTable::read(square, piece, Color::White);
+                score += material + PieceSquareTable::read(square, piece, Color::White);
 
                 mobility_score += self.mobility_score(square, piece, Color::White);
             }
 
             for square in self.board.pieces_color(piece, Color::Black) {
-                score -=
-                    material + PieceSquareTable::read(square, piece, Color::Black);
+                score -= material + PieceSquareTable::read(square, piece, Color::Black);
 
                 mobility_score -= self.mobility_score(square, piece, Color::Black);
             }
@@ -139,7 +135,10 @@ impl Eval<'_> {
 
         for pawn in pawns {
             if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
-                let index = pawn.rank().to_index().abs_diff(color.to_backrank().to_index());
+                let index = pawn
+                    .rank()
+                    .to_index()
+                    .abs_diff(color.to_backrank().to_index());
                 score += PAWN_PASSED[index];
             }
         }

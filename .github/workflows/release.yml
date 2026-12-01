@@ -1,4 +1,4 @@
-name: Release ferrischess
+name: Release jormungandr
 
 on:
   push:
@@ -23,17 +23,19 @@ jobs:
           targets: x86_64-unknown-linux-gnu
 
       - name: Build for Linux
-        run: cargo build --release --target=x86_64-unknown-linux-gnu
+        run: cargo build --release --target x86_64-unknown-linux-gnu
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v3"
 
       - name: Prepare artifact
         run: |
           mkdir -p artifacts
-          mv target/x86_64-unknown-linux-gnu/release/ferrischess artifacts/ferrischess-x86_64-unknown-linux-gnu
+          mv target/x86_64-unknown-linux-gnu/release/jormungandr artifacts/jormungandr-x86_64-unknown-linux-gnu
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ferrischess-x86_64-unknown-linux-gnu
+          name: jormungandr-x86_64-unknown-linux-gnu
           path: artifacts/*
 
   build-windows:
@@ -50,17 +52,19 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Build for Windows
-        run: cargo build --release --target=x86_64-pc-windows-msvc
+        run: cargo build --release --target x86_64-pc-windows-msvc
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v3"
 
       - name: Prepare artifact
         run: |
           mkdir artifacts
-          move target\x86_64-pc-windows-msvc\release\ferrischess.exe artifacts\ferrischess-x86_64-pc-windows-msvc.exe
+          move target\x86_64-pc-windows-msvc\release\jormungandr.exe artifacts\jormungandr-x86_64-pc-windows-msvc.exe
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ferrischess-x86_64-pc-windows-msvc
+          name: jormungandr-x86_64-pc-windows-msvc
           path: artifacts/*
 
   build-macos:
@@ -77,17 +81,19 @@ jobs:
           targets: aarch64-apple-darwin
 
       - name: Build for macOS ARM
-        run: cargo build --release --target=aarch64-apple-darwin
+        run: cargo build --release --target aarch64-apple-darwin
+        env:
+          RUSTFLAGS: "-C target-cpu=apple-m1"
 
       - name: Prepare artifact
         run: |
           mkdir -p artifacts
-          mv target/aarch64-apple-darwin/release/ferrischess artifacts/ferrischess-aarch64-apple-darwin
+          mv target/aarch64-apple-darwin/release/jormungandr artifacts/jormungandr-aarch64-apple-darwin
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ferrischess-aarch64-apple-darwin
+          name: jormungandr-aarch64-apple-darwin
           path: artifacts/*
 
   release:

@@ -1,8 +1,8 @@
 [package]
-name = "ferrischess"
-version = "0.8.1"
+name = "jormungandr"
+version = "0.9.0"
 edition = "2024"
-repository = "https://github.com/Zirconium419122/ferrischess"
+repository = "https://github.com/Zirconium419122/jormungandr"
 license = "GPL-3.0"
 publish = false
 

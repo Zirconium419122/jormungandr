@@ -6,15 +6,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
+    time::Instant,
 };
 
 use chessframe::{board::Board, chess_move::ChessMove, color::Color, uci::*};
 
 use crate::{
-    config::EngineConfig,
-    move_sorter::MoveSorter,
-    search::Search,
-    time_management::TimeManagement,
+    config::EngineConfig, move_sorter::MoveSorter, search::Search, time_management::TimeManagement,
     transposition_table::TranspositionTable,
 };
 
@@ -76,7 +74,7 @@ impl Uci for Engine {
             match command {
                 UciCommand::Uci => {
                     self.send_command(UciCommand::Id {
-                        name: "Ferrischess".to_string(),
+                        name: "Jormungandr".to_string(),
                         author: "Zirconium419122".to_string(),
                     });
 
@@ -162,8 +160,10 @@ impl Uci for Engine {
                     btime,
                     binc,
                     move_time,
+                    moves_to_go,
                     ..
                 }) => {
+                    let think_timer = Instant::now();
                     self.cancelled.store(false, Ordering::Relaxed);
 
                     let position_history = self.position_history.clone();
@@ -183,7 +183,8 @@ impl Uci for Engine {
                         let mut search = Search::new(
                             board,
                             depth.map(|depth| depth as u8),
-                            TimeManagement::new(move_time, time, time_inc),
+                            TimeManagement::new(move_time, time, time_inc, moves_to_go),
+                            think_timer,
                             position_history,
                             transposition_table,
                             move_sorter,

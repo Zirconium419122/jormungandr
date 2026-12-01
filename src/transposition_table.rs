@@ -8,7 +8,7 @@ const MEGABYTE: usize = 1024 * 1024;
 
 fn allocate(num_entries: usize) -> *mut Entry {
     #[cfg(target_os = "linux")]
-    use libc::{MADV_HUGEPAGE, MAP_ANONYMOUS, MAP_PRIVATE, PROT_READ, PROT_WRITE, madvise, mmap};
+    use libc::{MADV_HUGEPAGE, MADV_POPULATE_WRITE, MAP_ANONYMOUS, MAP_PRIVATE, PROT_READ, PROT_WRITE, madvise, mmap};
 
     let size = num_entries * std::mem::size_of::<Entry>();
 
@@ -16,6 +16,7 @@ fn allocate(num_entries: usize) -> *mut Entry {
     let ptr = unsafe {
         let ptr = mmap(std::ptr::null_mut(), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         madvise(ptr, size, MADV_HUGEPAGE);
+        madvise(ptr, size, MADV_POPULATE_WRITE);
         ptr.cast()
     };
 

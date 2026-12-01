@@ -1,5 +1,8 @@
 use std::{
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -116,6 +119,7 @@ pub struct Search {
     pub time_management: TimeManagement,
 
     pub cancelled: Arc<AtomicBool>,
+    aborted: bool,
 }
 
 impl Search {
@@ -125,6 +129,7 @@ impl Search {
         board: Board,
         depth: Option<u8>,
         time_management: TimeManagement,
+        think_timer: Instant,
         mut position_history: Vec<u64>,
         transposition_table: Arc<TranspositionTable>,
         move_sorter: Arc<Mutex<MoveSorter>>,
@@ -155,10 +160,11 @@ impl Search {
             nodes: 0,
             seldepth: 0,
 
-            think_timer: Instant::now(),
+            think_timer,
             time_management,
 
             cancelled,
+            aborted: false,
         }
     }
 
@@ -167,8 +173,17 @@ impl Search {
 
         self.reductions = init_reductions();
 
-        self.think_timer = Instant::now();
-        for depth in 1..=self.search_depth {
+        let Some(fallback_move) = self
+            .board
+            .generate_moves_vec(!EMPTY)
+            .into_iter()
+            .find(|&mv| self.board.make_move_new(mv).is_ok())
+        else {
+            println!("bestmove 0000");
+            return;
+        };
+
+        'deepening: for depth in 1..=self.search_depth {
             let mut delta = 16;
 
             let (mut alpha, mut beta) = if depth >= 6 {
@@ -179,7 +194,7 @@ impl Search {
 
             loop {
                 if self.should_cancel_search() {
-                    break;
+                    break 'deepening;
                 }
 
                 self.move_sorter.lock().unwrap().age_history();
@@ -189,6 +204,11 @@ impl Search {
 
                 self.evaluation_iteration =
                     self.search(&board, alpha, beta, depth, 0, &mut root_pv);
+
+                if self.aborted {
+                    break 'deepening;
+                }
+
                 self.pv_iteration = root_pv
                     .into_iter()
                     .take_while(|mv| *mv != ChessMove::NULL_MOVE)
@@ -209,7 +229,7 @@ impl Search {
                     continue;
                 }
 
-                if self.pv_iteration[0] != ChessMove::NULL_MOVE {
+                if !self.pv_iteration.is_empty() {
                     self.pv = self.pv_iteration.clone();
                     self.evaluation = self.evaluation_iteration;
                 }
@@ -217,14 +237,14 @@ impl Search {
                 break;
             }
 
-            let elapsed = self.think_timer.elapsed().as_millis() as usize;
+            let elapsed = self.think_timer.elapsed();
 
             let search_info = SearchInfo {
                 depth: depth as usize,
                 seldepth: self.seldepth as usize,
-                time: elapsed,
+                time: elapsed.as_millis() as usize,
                 nodes: self.nodes,
-                nps: (self.nodes as f32 * 1000.0 / elapsed.max(1) as f32).round() as usize,
+                nps: (self.nodes as f32 * 1000.0 / (elapsed.as_millis() as usize).max(1) as f32).round() as usize,
                 evaluation: self.evaluation as isize,
                 _best_move: self.pv[0],
                 pv: self.pv.clone(),
@@ -232,17 +252,22 @@ impl Search {
 
             search_info.print();
 
-            if self.should_cancel_search() {
+            if self.time_management.soft_limit_reached(elapsed) || self.should_cancel_search() {
                 break;
             }
         }
 
-        println!("bestmove {}", self.pv[0]);
+        println!(
+            "bestmove {}",
+            self.pv.first().copied().unwrap_or(fallback_move)
+        );
     }
 
     pub fn should_cancel_search(&mut self) -> bool {
-        self.time_management
-            .should_cancel_search(self.think_timer, self.cancelled.clone())
+        self.aborted = self.aborted
+            || self.cancelled.load(Ordering::Relaxed)
+            || self.time_management.hard_limit_reached(self.think_timer);
+        self.aborted
     }
 
     fn search(
@@ -259,6 +284,9 @@ impl Search {
         }
 
         self.nodes += 1;
+        if self.nodes & 1023 == 0 && self.should_cancel_search() {
+            return 0;
+        }
 
         let is_pv = alpha != beta - 1;
         let is_root = ply == 0;
@@ -342,9 +370,7 @@ impl Search {
             false
         };
 
-        if !is_pv
-            && !in_check
-        {
+        if !is_pv && !in_check {
             if eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32) {
                 return eval;
             }
@@ -370,7 +396,7 @@ impl Search {
 
                     self.repetition_floor = previous_floor;
 
-                    if score >= beta {
+                    if score >= beta || self.aborted {
                         if Eval::mate_score(score) {
                             score = beta;
                         }
@@ -383,7 +409,7 @@ impl Search {
             if eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32 {
                 let score = self.search_captures(board, alpha - 1, alpha, ply);
 
-                if score <= alpha {
+                if score <= alpha || self.aborted {
                     return score;
                 }
             }
@@ -447,15 +473,19 @@ impl Search {
 
                     score = -self.search(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut node_pv);
 
-                    if score > alpha && lmr_depth < new_depth {
+                    if score > alpha && lmr_depth < new_depth && !self.aborted {
                         score = -self.search(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
                     }
                 } else if !is_pv || legal_moves > 1 {
                     score = -self.search(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
                 }
 
-                if is_pv && (legal_moves == 1 || score > alpha) {
+                if is_pv && (legal_moves == 1 || score > alpha) && !self.aborted {
                     score = -self.search(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv);
+                }
+
+                if self.aborted {
+                    return 0;
                 }
 
                 if score > max {
@@ -501,10 +531,6 @@ impl Search {
 
                     return score;
                 }
-
-                if self.nodes & 1023 == 0 && self.should_cancel_search() {
-                    return max;
-                }
             }
         }
 
@@ -546,6 +572,9 @@ impl Search {
     fn search_captures(&mut self, board: &Board, mut alpha: i32, mut beta: i32, ply: u8) -> i32 {
         self.seldepth = self.seldepth.max(ply);
         self.nodes += 1;
+        if self.nodes & 1023 == 0 && self.should_cancel_search() {
+            return 0;
+        }
 
         let is_pv = alpha != beta - 1;
         let is_root = ply == 0;
@@ -581,7 +610,7 @@ impl Search {
                 Bound::Exact => return corrected_score,
                 Bound::Lower if corrected_score >= beta => return corrected_score,
                 Bound::Upper if corrected_score <= alpha => return corrected_score,
-                _ => {},
+                _ => {}
             }
         }
 
@@ -648,6 +677,9 @@ impl Search {
                 }
 
                 let score = -self.search_captures(&node_board, -beta, -alpha, ply + 1);
+                if self.aborted {
+                    return 0;
+                }
 
                 if score > max {
                     max = score;
