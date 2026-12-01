@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     io,
     str::FromStr,
     sync::{
@@ -12,7 +11,10 @@ use std::{
 use chessframe::{board::Board, chess_move::ChessMove, color::Color, uci::*};
 
 use crate::{
-    config::EngineConfig, move_sorter::MoveSorter, search::Search, time_management::TimeManagement,
+    config::EngineConfig,
+    move_sorter::MoveSorter,
+    search::Search,
+    time_management::TimeManagement,
     transposition_table::TranspositionTable,
 };
 
@@ -24,7 +26,7 @@ pub struct Engine {
 
     board: Board,
 
-    repetition_table: Vec<u64>,
+    position_history: Vec<u64>,
     transposition_table: Arc<TranspositionTable>,
     move_sorter: Arc<Mutex<MoveSorter>>,
 
@@ -127,7 +129,8 @@ impl Uci for Engine {
                 UciCommand::IsReady => self.send_command(UciCommand::ReadyOk),
                 UciCommand::UciNewGame => {
                     self.board = Board::default();
-                    self.repetition_table.clear();
+                    self.position_history.clear();
+                    self.position_history.push(self.board.hash());
                     self.move_sorter.lock().unwrap().clear();
                 }
                 UciCommand::Position { fen, moves } => {
@@ -136,19 +139,19 @@ impl Uci for Engine {
                     } else {
                         self.board = Board::from_fen(&fen);
                     };
-                    self.repetition_table.clear();
+                    self.position_history.clear();
+                    self.position_history.push(self.board.hash());
 
                     if let Some(moves) = moves {
                         let board = &mut self.board;
 
                         for mv in moves {
-                            let zobrist_hash = board.hash();
-                            self.repetition_table.push(zobrist_hash);
-
                             let mv = ChessMove::from_str(&mv).unwrap();
                             board.validate_move(mv).unwrap();
 
-                            let _ = board.make_move(mv);
+                            if board.make_move(mv).is_ok() {
+                                self.position_history.push(board.hash());
+                            }
                         }
                     }
                 }
@@ -163,8 +166,7 @@ impl Uci for Engine {
                 }) => {
                     self.cancelled.store(false, Ordering::Relaxed);
 
-                    let mut repetition_table = HashSet::from_iter(self.repetition_table.clone());
-                    repetition_table.reserve(16);
+                    let position_history = self.position_history.clone();
                     let transposition_table = self.transposition_table.clone();
                     let move_sorter = self.move_sorter.clone();
 
@@ -182,7 +184,7 @@ impl Uci for Engine {
                             board,
                             depth.map(|depth| depth as u8),
                             TimeManagement::new(move_time, time, time_inc),
-                            repetition_table,
+                            position_history,
                             transposition_table,
                             move_sorter,
                             cancelled,
@@ -206,7 +208,7 @@ impl Engine {
 
             board: Board::default(),
 
-            repetition_table: Vec::new(),
+            position_history: vec![Board::default().hash()],
             transposition_table: Arc::new(TranspositionTable::default()),
             move_sorter: Arc::new(Mutex::new(MoveSorter::new())),
 

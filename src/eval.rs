@@ -4,7 +4,7 @@ use chessframe::{
     color::Color,
     file::File,
     magic::{
-        FILES, PASSED_PAWN, get_adjacent_files, get_bishop_moves, get_file, get_knight_moves,
+        PASSED_PAWN, get_bishop_moves, get_knight_moves,
         get_rank, get_rook_moves,
     },
     piece::{PIECES, Piece},
@@ -35,13 +35,20 @@ pub const PAWN_PASSED: [i32; 8] = [
 
 pub struct Eval<'a> {
     board: &'a Board,
+    pawn_files: [u8; 2],
 }
 
 impl Eval<'_> {
     pub const MATE_SCORE: i32 = 100_000_000;
 
     pub fn new(board: &Board) -> Eval<'_> {
-        Eval { board }
+        let mut pawn_files = [0; 2];
+
+        for color in [Color::White, Color::Black] {
+            pawn_files[color.to_index()] = Self::pawn_file_mask(board.pieces_color(Piece::Pawn, color));
+        }
+
+        Eval { board, pawn_files }
     }
 
     pub fn piece_value(piece: Piece) -> i32 {
@@ -65,16 +72,18 @@ impl Eval<'_> {
         let eg_score = |score: i32| (((score + 0x8000) as u32) >> 16) as u16 as i16;
 
         for piece in PIECES {
+            let material = Self::piece_value(piece);
+
             for square in self.board.pieces_color(piece, Color::White) {
                 score +=
-                    Self::piece_value(piece) + PieceSquareTable::read(square, piece, Color::White);
+                    material + PieceSquareTable::read(square, piece, Color::White);
 
                 mobility_score += self.mobility_score(square, piece, Color::White);
             }
 
             for square in self.board.pieces_color(piece, Color::Black) {
                 score -=
-                    Self::piece_value(piece) + PieceSquareTable::read(square, piece, Color::Black);
+                    material + PieceSquareTable::read(square, piece, Color::Black);
 
                 mobility_score -= self.mobility_score(square, piece, Color::Black);
             }
@@ -103,6 +112,12 @@ impl Eval<'_> {
         }
     }
 
+    fn pawn_file_mask(pawns: BitBoard) -> u8 {
+        let files = pawns | (pawns >> 32);
+        let files = files | (files >> 16);
+        (files | (files >> 8)).0 as u8
+    }
+
     pub fn pawn_structure_score(&self, color: Color) -> i32 {
         let pawns = self.board.pieces_color(Piece::Pawn, color);
         let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
@@ -118,16 +133,14 @@ impl Eval<'_> {
 
         score += doubled(1) as i32 * s(-11, -36);
 
-        for (i, file) in FILES.iter().enumerate() {
-            if pawns & get_adjacent_files(File::from_index(i)) == EMPTY {
-                score += s(-9, -5);
-            }
+        let occupied_files = self.pawn_files[color.to_index()];
+        let files_without_neighbors = !((occupied_files << 1) | (occupied_files >> 1));
+        score += files_without_neighbors.count_ones() as i32 * s(-9, -5);
 
-            for pawn in pawns & file {
-                if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
-                    let index = pawn.rank().to_index().abs_diff(color.to_backrank().to_index());
-                    score += PAWN_PASSED[index];
-                }
+        for pawn in pawns {
+            if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
+                let index = pawn.rank().to_index().abs_diff(color.to_backrank().to_index());
+                score += PAWN_PASSED[index];
             }
         }
 
@@ -144,29 +157,25 @@ impl Eval<'_> {
         if color == Color::White { score } else { -score }
     }
 
-    fn file_status(friendly_pawns: BitBoard, enemy_pawns: BitBoard, file: File) -> FileStatus {
-        let file_bitboard = get_file(file);
-        let friendly_file = friendly_pawns & file_bitboard;
-        let enemy_file = enemy_pawns & file_bitboard;
+    fn file_status(&self, color: Color, file: File) -> FileStatus {
+        let file = 1 << file.to_index();
 
-        if friendly_file == EMPTY && enemy_file == EMPTY {
-            FileStatus::Open
-        } else if friendly_file == EMPTY && enemy_file != EMPTY {
+        if self.pawn_files[color.to_index()] & file != 0 {
+            FileStatus::Closed
+        } else if self.pawn_files[(!color).to_index()] & file != 0 {
             FileStatus::HalfOpen
         } else {
-            FileStatus::Closed
+            FileStatus::Open
         }
     }
 
     pub fn rook_file_score(&self, color: Color) -> i32 {
-        let friendly_pawns = self.board.pieces_color(Piece::Pawn, color);
-        let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
         let rooks = self.board.pieces_color(Piece::Rook, color);
 
         let mut score = 0;
 
         for rook_square in rooks {
-            match Self::file_status(friendly_pawns, enemy_pawns, rook_square.file()) {
+            match self.file_status(color, rook_square.file()) {
                 FileStatus::Open => score += s(12, 5),
                 FileStatus::HalfOpen => score += s(5, 3),
                 FileStatus::Closed => {}
@@ -188,7 +197,6 @@ impl Eval<'_> {
         };
 
         let friendly_pawns = self.board.pieces_color(Piece::Pawn, color);
-        let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
         let enemy_major_pieces = self.board.pieces_color(Piece::Rook, !color) != EMPTY
             || self.board.pieces_color(Piece::Queen, !color) != EMPTY;
 
@@ -210,14 +218,13 @@ impl Eval<'_> {
             f => &[f.left(), f, f.right()],
         };
 
+        let shield_files = Self::pawn_file_mask(friendly_pawns & shield_mask);
         for &file in files {
-            let file_bitboard = get_file(file);
-
-            if friendly_pawns & file_bitboard & shield_mask == EMPTY {
+            if shield_files & (1 << file.to_index()) == 0 {
                 score += s(-24, 14);
             }
 
-            match Self::file_status(friendly_pawns, enemy_pawns, file) {
+            match self.file_status(color, file) {
                 FileStatus::Open => {
                     score += s(-29, -1);
                     if enemy_major_pieces {

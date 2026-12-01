@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     sync::{Arc, Mutex, atomic::AtomicBool},
     time::Instant,
 };
@@ -95,7 +94,9 @@ pub struct Search {
     board: Board,
     search_depth: u8,
 
-    repetition_table: HashSet<u64>,
+    position_history: Vec<u64>,
+    root_history_index: usize,
+    repetition_floor: usize,
     transposition_table: Arc<TranspositionTable>,
     move_sorter: Arc<Mutex<MoveSorter>>,
 
@@ -124,16 +125,21 @@ impl Search {
         board: Board,
         depth: Option<u8>,
         time_management: TimeManagement,
-        repetition_table: HashSet<u64>,
+        mut position_history: Vec<u64>,
         transposition_table: Arc<TranspositionTable>,
         move_sorter: Arc<Mutex<MoveSorter>>,
         cancelled: Arc<AtomicBool>,
     ) -> Search {
+        let root_history_index = position_history.len() - 1;
+        position_history.resize(position_history.len() + Self::MAX_PLY as usize, 0);
+
         Search {
             board,
             search_depth: depth.unwrap_or(Search::MAX_PLY),
 
-            repetition_table,
+            position_history,
+            root_history_index,
+            repetition_floor: 0,
             transposition_table,
             move_sorter,
 
@@ -261,7 +267,9 @@ impl Search {
         let zobrist_hash = board.hash();
 
         if !is_root {
-            if board.is_fifty_move() || self.repetition_table.contains(&zobrist_hash) {
+            if board.is_fifty_move()
+                || self.record_and_check_repetition(zobrist_hash, board.half_moves, ply)
+            {
                 return 0;
             }
 
@@ -277,8 +285,6 @@ impl Search {
         let mut legal_moves: u8 = 0;
         let mut max = -i32::MAX;
         let mut best_move = ChessMove::NULL_MOVE;
-
-        let inserted = self.repetition_table.insert(zobrist_hash);
 
         let entry = self.transposition_table.probe(zobrist_hash);
 
@@ -299,12 +305,9 @@ impl Search {
 
             match entry.bound {
                 Bound::Exact => {
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
                     return corrected_score;
                 }
                 Bound::Lower if corrected_score >= beta => {
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
-
                     if is_quiet(tt_mv)
                         && let Some(piece) = board.get_piece(tt_mv.from)
                     {
@@ -318,7 +321,6 @@ impl Search {
                     return corrected_score;
                 }
                 Bound::Upper if corrected_score <= alpha => {
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
                     return corrected_score;
                 }
                 _ => {}
@@ -344,7 +346,6 @@ impl Search {
             && !in_check
         {
             if eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32) {
-                if inserted { self.repetition_table.remove(&zobrist_hash); }
                 return eval;
             }
 
@@ -362,29 +363,29 @@ impl Search {
                         + depth as i32 / PARAMS.nmp_reduction_depth_div()
                         + 3.min((eval - beta) / PARAMS.nmp_eval_divisor())) as u8;
 
+                    let previous_floor = self.repetition_floor;
+                    self.repetition_floor = self.root_history_index + ply as usize + 1;
+
                     let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
+
+                    self.repetition_floor = previous_floor;
 
                     if score >= beta {
                         if Eval::mate_score(score) {
                             score = beta;
                         }
 
-                        if inserted { self.repetition_table.remove(&zobrist_hash); }
                         return score;
                     }
                 }
             }
 
             if eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32 {
-                if inserted { self.repetition_table.remove(&zobrist_hash); }
-
                 let score = self.search_captures(board, alpha - 1, alpha, ply);
 
                 if score <= alpha {
                     return score;
                 }
-
-                if inserted { self.repetition_table.insert(zobrist_hash); }
             }
         }
 
@@ -392,13 +393,15 @@ impl Search {
 
         let can_prune_quiets = !is_root && !is_pv && !in_check;
 
-        // Weiss's move-count thresholds scale with the remaining depth.
+        // Weiss's move-count thresholds
         let depth_squared = (depth as u16).pow(2);
         let lmp_move_limit = if improving { 2 + depth_squared } else { depth_squared / 2 };
         let mut skip_quiets = false;
 
         let mut moves = board.generate_moves_vec(!EMPTY);
-        self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
+        if moves.len() > 1 {
+            self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
+        }
         for mv in moves {
             let quiet = is_quiet(mv);
 
@@ -476,7 +479,6 @@ impl Search {
                         mv,
                         Bound::Lower,
                     );
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
 
                     if quiet {
                         self.move_sorter.lock().unwrap().update_history(
@@ -501,14 +503,10 @@ impl Search {
                 }
 
                 if self.nodes & 1023 == 0 && self.should_cancel_search() {
-                    if inserted { self.repetition_table.remove(&zobrist_hash); }
-
                     return max;
                 }
             }
         }
-
-        if inserted { self.repetition_table.remove(&zobrist_hash); }
 
         if legal_moves == 0 {
             if in_check {
@@ -556,7 +554,9 @@ impl Search {
         let zobrist_hash = board.hash();
 
         if !is_root {
-            if board.is_fifty_move() || self.repetition_table.contains(&zobrist_hash) {
+            if board.is_fifty_move()
+                || self.record_and_check_repetition(zobrist_hash, board.half_moves, ply)
+            {
                 return 0;
             }
 
@@ -623,7 +623,9 @@ impl Search {
         } else {
             board.generate_moves_vec(board.occupancy(!board.side_to_move))
         };
-        self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
+        if moves.len() > 1 {
+            self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
+        }
         for mv in moves {
             if let Ok(node_board) = board.make_move_new(mv) {
                 legal_moves += 1;
@@ -700,6 +702,27 @@ impl Search {
         }
 
         max
+    }
+
+    fn record_and_check_repetition(&mut self, hash: u64, half_moves: u8, ply: u8) -> bool {
+        let index = self.root_history_index + ply as usize;
+        self.position_history[index] = hash;
+
+        let max_distance = (half_moves as usize).min(index - self.repetition_floor);
+        let mut matched_once = false;
+
+        for distance in (4..=max_distance).step_by(2) {
+            let previous = index - distance;
+            if self.position_history[previous] == hash {
+                // Cycle inside the search scored as a draw.
+                if previous > self.root_history_index || matched_once {
+                    return true;
+                }
+                matched_once = true;
+            }
+        }
+
+        false
     }
 
     fn correct_mate_score(score: i32, ply: u8) -> i32 {

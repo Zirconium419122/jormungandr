@@ -1,4 +1,4 @@
-use chessframe::{color::Color, piece::Piece, rank::Rank, square::Square};
+use chessframe::{color::Color, piece::Piece, square::Square};
 
 use crate::eval::s;
 
@@ -112,27 +112,34 @@ impl PieceSquareTable {
         Self::KING_END,
     ];
 
-    pub fn read(square: Square, piece: Piece, color: Color) -> i32 {
-        let mut square = square;
+    const PACKED: [[[i32; 64]; 6]; 2] = Self::pack_tables();
 
-        if color == Color::White {
-            let file = square.file();
-            let rank = Rank::from_index(7 - square.rank().to_index());
+    const fn pack_tables() -> [[[i32; 64]; 6]; 2] {
+        let mut packed = [[[0; 64]; 6]; 2];
 
-            square = Square::make_square(rank, file);
+        let mut piece = 0;
+        while piece < 6 {
+            let mut square = 0;
+            while square < 64 {
+                let score = s(
+                    Self::TABLES_MG[piece][square] as i32,
+                    Self::TABLES_EG[piece][square] as i32,
+                );
+
+                packed[Color::Black as usize][piece][square] = score;
+                packed[Color::White as usize][piece][square ^ 56] = score;
+
+                square += 1;
+            }
+
+            piece += 1;
         }
 
-        let mg_score = unsafe {
-            *Self::TABLES_MG
-                .get_unchecked(piece.to_index())
-                .get_unchecked(square.to_index()) as i32
-        };
-        let eg_score = unsafe {
-            *Self::TABLES_EG
-                .get_unchecked(piece.to_index())
-                .get_unchecked(square.to_index()) as i32
-        };
+        packed
+    }
 
-        s(mg_score, eg_score)
+    #[inline]
+    pub fn read(square: Square, piece: Piece, color: Color) -> i32 {
+        Self::PACKED[color.to_index()][piece.to_index()][square.to_index()]
     }
 }

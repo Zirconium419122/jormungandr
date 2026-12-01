@@ -93,8 +93,7 @@ impl MoveSorter {
             return 40_000 + PIECE_VALUES_EG[promotion.to_index()];
         }
 
-        let moved = unsafe { board.get_piece(mv.from).unwrap_unchecked() };
-        if board.get_piece(mv.to).is_some() {
+        if board.combined().is_set(mv.to) {
             let see = Self::see(board, mv);
 
             if see >= 0 {
@@ -108,6 +107,7 @@ impl MoveSorter {
             return 40_000;
         }
 
+        let moved = unsafe { board.get_piece(mv.from).unwrap_unchecked() };
         self.history[moved.to_index()][mv.to.to_index()] as i32
     }
 
