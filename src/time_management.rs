@@ -23,11 +23,18 @@ impl TimeManagement {
             let available = time.saturating_sub(1);
             let horizon = moves_to_go.filter(|&moves| moves > 0).unwrap_or(20);
 
-            let soft = (available / horizon)
-                .saturating_add(time_inc.unwrap_or(0) / 2)
+            let base_time = available / horizon;
+            let increment_allowance = time_inc.unwrap_or(0) / 2;
+
+            let soft = base_time
+                .saturating_add(increment_allowance)
                 .max(1)
                 .min(available);
-            let hard = soft.saturating_mul(3).min(available);
+            let hard = base_time
+                .saturating_mul(3)
+                .saturating_add(increment_allowance)
+                .max(3)
+                .min(available);
 
             TimeManagement::TimeLeft { soft, hard }
         } else {
