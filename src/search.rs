@@ -431,7 +431,11 @@ impl Search {
         for mv in moves {
             let quiet = is_quiet(mv);
 
-            if skip_quiets && quiet && mv != tt_mv {
+            if skip_quiets
+                && quiet
+                && !board.gives_check(mv)
+                && mv != tt_mv
+            {
                 continue;
             }
 
@@ -677,6 +681,7 @@ impl Search {
                 }
 
                 let score = -self.search_captures(&node_board, -beta, -alpha, ply + 1);
+
                 if self.aborted {
                     return 0;
                 }

@@ -140,6 +140,11 @@ impl PieceSquareTable {
 
     #[inline]
     pub fn read(square: Square, piece: Piece, color: Color) -> i32 {
-        Self::PACKED[color.to_index()][piece.to_index()][square.to_index()]
+        unsafe {
+            *Self::PACKED
+                .get_unchecked(color.to_index())
+                .get_unchecked(piece.to_index())
+                .get_unchecked(square.to_index())
+        }
     }
 }

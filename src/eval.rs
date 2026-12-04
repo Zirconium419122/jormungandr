@@ -30,6 +30,11 @@ pub const PAWN_PASSED: [i32; 8] = [
     s( -5,  53), s( 29, 107), s( 92, 170), s(  0,   0),
 ];
 
+pub const BISHOP_MOBILITY: [i32; 14] = [
+    -15, -5,  5, 13, 20, 25, 29,
+     33, 37, 40, 43, 46, 49, 52,
+];
+
 pub struct Eval<'a> {
     board: &'a Board,
     pawn_files: [u8; 2],
@@ -282,7 +287,7 @@ impl Eval<'_> {
 
         match piece {
             Piece::Knight => s(mobility * 4, mobility * 4),
-            Piece::Bishop => s(mobility * 5, mobility * 5),
+            Piece::Bishop => s(BISHOP_MOBILITY[mobility as usize], mobility * 5),
             Piece::Rook => s(mobility * 2, mobility * 4),
             Piece::Queen => s(mobility, mobility * 2),
             _ => unreachable!(),
@@ -312,10 +317,10 @@ impl Eval<'_> {
             Color::White => {
                 ((self.board.pieces_color(Piece::Pawn, color) << 7) & !BitBoard(0x8080808080808080))
                     | ((self.board.pieces_color(Piece::Pawn, color) << 9)
-                        & !BitBoard(0x1010101010101010))
+                        & !BitBoard(0x0101010101010101))
             }
             Color::Black => {
-                ((self.board.pieces_color(Piece::Pawn, color) >> 7) & !BitBoard(0x1010101010101010))
+                ((self.board.pieces_color(Piece::Pawn, color) >> 7) & !BitBoard(0x0101010101010101))
                     | ((self.board.pieces_color(Piece::Pawn, color) >> 9)
                         & !BitBoard(0x8080808080808080))
             }
