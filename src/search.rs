@@ -203,7 +203,7 @@ impl Search {
                 let mut root_pv = [ChessMove::NULL_MOVE; 16];
 
                 self.evaluation_iteration =
-                    self.search(&board, alpha, beta, depth, 0, &mut root_pv);
+                    self.search::<true>(&board, alpha, beta, depth, 0, &mut root_pv);
 
                 if self.aborted {
                     break 'deepening;
@@ -270,7 +270,7 @@ impl Search {
         self.aborted
     }
 
-    fn search(
+    fn search<const IS_PV: bool>(
         &mut self,
         board: &Board,
         mut alpha: i32,
@@ -280,7 +280,7 @@ impl Search {
         pv: &mut [ChessMove],
     ) -> i32 {
         if depth == 0 {
-            return self.search_captures(board, alpha, beta, ply);
+            return self.search_captures::<IS_PV>(board, alpha, beta, ply);
         }
 
         self.nodes += 1;
@@ -288,7 +288,6 @@ impl Search {
             return 0;
         }
 
-        let is_pv = alpha != beta - 1;
         let is_root = ply == 0;
         let in_check = board.in_check();
 
@@ -326,7 +325,7 @@ impl Search {
 
         if let Some(entry) = entry
             && entry.depth >= depth
-            && !is_pv
+            && !IS_PV
             && !is_root
         {
             let corrected_score = Self::correct_mate_score(entry.score, ply);
@@ -370,7 +369,7 @@ impl Search {
             false
         };
 
-        if !is_pv && !in_check {
+        if !IS_PV && !in_check {
             if eval >= beta + PARAMS.rfp_margin() * (depth as i32 - improving as i32) {
                 return eval;
             }
@@ -392,7 +391,7 @@ impl Search {
                     let previous_floor = self.repetition_floor;
                     self.repetition_floor = self.root_history_index + ply as usize + 1;
 
-                    let mut score = -self.search(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
+                    let mut score = -self.search::<false>(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
 
                     self.repetition_floor = previous_floor;
 
@@ -407,7 +406,7 @@ impl Search {
             }
 
             if eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32 {
-                let score = self.search_captures(board, alpha - 1, alpha, ply);
+                let score = self.search_captures::<false>(board, alpha - 1, alpha, ply);
 
                 if score <= alpha || self.aborted {
                     return score;
@@ -417,7 +416,7 @@ impl Search {
 
         let mut quiets = Vec::with_capacity(8);
 
-        let can_prune_quiets = !is_root && !is_pv && !in_check;
+        let can_prune_quiets = !is_root && !IS_PV && !in_check;
 
         // Weiss's move-count thresholds
         let depth_squared = (depth as u16).pow(2);
@@ -469,23 +468,27 @@ impl Search {
                     // reduction capture: 0 + log_3(depth) * log_3(legal_moves) * 2 / 5
 
                     let mut reduction = self.reductions[depth.min(31) as usize][legal_moves.min(31) as usize];
-                    reduction = reduction.saturating_sub(is_pv as u8);
+                    reduction = reduction.saturating_sub(IS_PV as u8);
                     reduction = reduction.saturating_sub(is_root as u8);
                     reduction += (!improving) as u8;
 
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
 
-                    score = -self.search(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut node_pv);
+                    score = -self.search::<false>(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut node_pv);
 
                     if score > alpha && lmr_depth < new_depth && !self.aborted {
-                        score = -self.search(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
+                        score = -self.search::<false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
                     }
-                } else if !is_pv || legal_moves > 1 {
-                    score = -self.search(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
+                } else if !IS_PV || legal_moves > 1 {
+                    score = -self.search::<false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
                 }
 
-                if is_pv && (legal_moves == 1 || score > alpha) && !self.aborted {
-                    score = -self.search(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv);
+                if IS_PV && (legal_moves == 1 || score > alpha) && !self.aborted {
+                    score = if alpha == beta - 1 {
+                        -self.search::<false>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv)
+                    } else {
+                        -self.search::<true>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv)
+                    }
                 }
 
                 if self.aborted {
@@ -573,7 +576,7 @@ impl Search {
         max
     }
 
-    fn search_captures(&mut self, board: &Board, mut alpha: i32, mut beta: i32, ply: u8) -> i32 {
+    fn search_captures<const IS_PV: bool>(&mut self, board: &Board, mut alpha: i32, mut beta: i32, ply: u8) -> i32 {
         self.seldepth = self.seldepth.max(ply);
         self.nodes += 1;
         if self.nodes & 1023 == 0 && self.should_cancel_search() {
@@ -660,27 +663,38 @@ impl Search {
             self.move_sorter.lock().unwrap().sort_moves(board, &mut moves, tt_mv, ply);
         }
         for mv in moves {
+            if !in_check {
+                // if legal_moves > 5
+                //     && !board.gives_check(mv)
+                //     && mv.promotion().is_none()
+                // {
+                //     continue;
+                // }
+
+                if let Some(captured) = board.get_piece(mv.to)
+                    && !board.gives_check(mv)
+                    && mv.promotion().is_none()
+                {
+                    let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
+
+                    if futility_score <= alpha {
+                        continue;
+                    }
+
+                    if MoveSorter::see(board, mv) < 0 {
+                        continue;
+                    }
+                }
+            }
+
             if let Ok(node_board) = board.make_move_new(mv) {
                 legal_moves += 1;
 
-                if !in_check {
-                    if let Some(captured) = board.get_piece(mv.to)
-                        && !node_board.in_check()
-                        && mv.promotion().is_none()
-                    {
-                        let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
-
-                        if futility_score <= alpha {
-                            continue;
-                        }
-
-                        if MoveSorter::see(board, mv) < 0 {
-                            continue;
-                        }
-                    }
-                }
-
-                let score = -self.search_captures(&node_board, -beta, -alpha, ply + 1);
+                let score = if alpha == beta - 1 {
+                    -self.search_captures::<false>(&node_board, -beta, -alpha, ply + 1)
+                } else {
+                    -self.search_captures::<true>(&node_board, -beta, -alpha, ply + 1)
+                };
 
                 if self.aborted {
                     return 0;
