@@ -132,7 +132,8 @@ impl Eval<'_> {
             (shifted & pawns).count_ones()
         };
 
-        score += doubled(1) as i32 * s(-11, -36);
+        score += doubled(1) as i32 * s(-13, -36);
+        score += doubled(2) as i32 * s(-8, -24);
 
         let occupied_files = self.pawn_files[color.to_index()];
         let files_without_neighbors = !((occupied_files << 1) | (occupied_files >> 1));
