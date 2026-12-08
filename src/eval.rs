@@ -22,17 +22,17 @@ pub const fn s(mg: i32, eg: i32) -> i32 {
     mg + (eg << 16)
 }
 
-pub const PIECE_VALUES_MG: [i32; 6] = [100, 325, 336, 504, 935, 0];
-pub const PIECE_VALUES_EG: [i32; 6] = [100, 308, 326, 516, 974, 0];
+pub const PIECE_VALUES_MG: [i32; 6] = [100, 345, 355, 493, 1011, 0];
+pub const PIECE_VALUES_EG: [i32; 6] = [100, 299, 318, 542, 1004, 0];
 
 pub const PAWN_PASSED: [i32; 8] = [
-    s(  0,   0), s(-27,  10), s(-25,   2), s(-20,  11),
-    s( -5,  53), s( 29, 107), s( 92, 170), s(  0,   0),
+    s(  0,   0), s(-27,  -1), s(-32,   4), s(-24,  22),
+    s( 10,  48), s( 14,  97), s(105, 182), s(  0,   0),
 ];
 
 pub const BISHOP_MOBILITY: [i32; 14] = [
-    -15, -5,  5, 13, 20, 25, 29,
-     33, 37, 40, 43, 46, 49, 52,
+    -18,-11,  6, 14, 25, 28, 33,
+     32, 38, 40, 43, 46, 52, 49,
 ];
 
 pub struct Eval<'a> {
@@ -54,13 +54,6 @@ impl Eval<'_> {
         Eval { board, pawn_files }
     }
 
-    pub fn piece_value(piece: Piece) -> i32 {
-        let mg_score = unsafe { *PIECE_VALUES_MG.get_unchecked(piece.to_index()) };
-        let eg_score = unsafe { *PIECE_VALUES_EG.get_unchecked(piece.to_index()) };
-
-        s(mg_score, eg_score)
-    }
-
     pub fn eval(&self) -> i32 {
         let mut score = 0;
         let mut mobility_score = 0;
@@ -75,7 +68,7 @@ impl Eval<'_> {
         let eg_score = |score: i32| (((score + 0x8000) as u32) >> 16) as u16 as i16;
 
         for piece in PIECES {
-            let material = Self::piece_value(piece);
+            let material = s(PIECE_VALUES_MG[piece.to_index()], PIECE_VALUES_EG[piece.to_index()]);
 
             for square in self.board.pieces_color(piece, Color::White) {
                 score += material + PieceSquareTable::read(square, piece, Color::White);
@@ -132,12 +125,12 @@ impl Eval<'_> {
             (shifted & pawns).count_ones()
         };
 
-        score += doubled(1) as i32 * s(-13, -36);
-        score += doubled(2) as i32 * s(-8, -24);
+        score += doubled(1) as i32 * s(-9, -43);
+        score += doubled(2) as i32 * s(-3, -24);
 
         let occupied_files = self.pawn_files[color.to_index()];
         let files_without_neighbors = !((occupied_files << 1) | (occupied_files >> 1));
-        score += files_without_neighbors.count_ones() as i32 * s(-9, -5);
+        score += files_without_neighbors.count_ones() as i32 * s(-10, -11);
 
         for pawn in pawns {
             if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
@@ -156,7 +149,7 @@ impl Eval<'_> {
         let mut score = 0;
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
-            score += s(20, 60);
+            score += s(23, 55);
         }
 
         if color == Color::White { score } else { -score }
@@ -181,8 +174,8 @@ impl Eval<'_> {
 
         for rook_square in rooks {
             match self.file_status(color, rook_square.file()) {
-                FileStatus::Open => score += s(12, 5),
-                FileStatus::HalfOpen => score += s(5, 3),
+                FileStatus::Open => score += s(40, 9),
+                FileStatus::HalfOpen => score += s(20, 18),
                 FileStatus::Closed => {}
             }
         }
@@ -226,20 +219,20 @@ impl Eval<'_> {
         let shield_files = Self::pawn_file_mask(friendly_pawns & shield_mask);
         for &file in files {
             if shield_files & (1 << file.to_index()) == 0 {
-                score += s(-24, 14);
+                score += s(-31, 19);
             }
 
             match self.file_status(color, file) {
                 FileStatus::Open => {
-                    score += s(-29, -1);
+                    score += s(-20, -7);
                     if enemy_major_pieces {
-                        score += s(-12, -5);
+                        score += s(-11, -2);
                     }
                 }
                 FileStatus::HalfOpen => {
-                    score += s(-18, 8);
+                    score += s(-13, 13);
                     if enemy_major_pieces {
-                        score += s(-6, 6);
+                        score += s(-9, 5);
                     }
                 }
                 FileStatus::Closed => {}
