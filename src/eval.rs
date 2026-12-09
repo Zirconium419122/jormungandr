@@ -25,14 +25,57 @@ pub const fn s(mg: i32, eg: i32) -> i32 {
 pub const PIECE_VALUES_MG: [i32; 6] = [100, 345, 355, 493, 1011, 0];
 pub const PIECE_VALUES_EG: [i32; 6] = [100, 299, 318, 542, 1004, 0];
 
+pub const DOUBLED_PAWN_1: i32 = s(-9, -43);
+pub const DOUBLED_PAWN_2: i32 = s(-3, -24);
+
+pub const ISOLATED_PAWN: i32 = s(-10, -11);
+
 pub const PAWN_PASSED: [i32; 8] = [
     s(  0,   0), s(-27,  -1), s(-32,   4), s(-24,  22),
     s( 10,  48), s( 14,  97), s(105, 182), s(  0,   0),
 ];
 
+pub const BISHOP_PAIR: i32 = s(23, 55);
+
+pub const ROOK_OPEN_FILE: i32 = s(40, 9);
+pub const ROOK_HALF_OPEN_FILE: i32 = s(20, 18);
+
+pub const KING_NO_SHIELD: i32 = s(-31, 19);
+pub const KING_OPEN_FILE: i32 = s(-20, -7);
+pub const KING_OPEN_FILE_MAJOR: i32 = s(-11, -2);
+pub const KING_HALF_OPEN_FILE: i32 = s(-13, 13);
+pub const KING_HALF_OPEN_FILE_MAJOR: i32 = s(-9, 5);
+
+pub const KNIGHT_MOBILITY: [i32; 9] = [
+    s( 0,  0), s( 4,  4), s( 8,  8),
+    s(12, 12), s(16, 16), s(20, 20),
+    s(24, 24), s(28, 28), s(32, 32),
+];
+
 pub const BISHOP_MOBILITY: [i32; 14] = [
-    -18,-11,  6, 14, 25, 28, 33,
-     32, 38, 40, 43, 46, 52, 49,
+    s(-18,  0), s(-11,  5), s( 6, 10),
+    s( 14, 15), s( 25, 20), s(28, 25),
+    s( 33, 30), s( 32, 35), s(38, 40),
+    s( 40, 45), s( 43, 50), s(46, 55),
+    s( 52, 60), s( 49, 65),
+];
+
+pub const ROOK_MOBILITY: [i32; 15] = [
+    s( 0,  0), s( 2,  4), s( 4,  8),
+    s( 6, 12), s( 8, 16), s(10, 20),
+    s(12, 24), s(14, 28), s(16, 32),
+    s(18, 36), s(20, 40), s(22, 44),
+    s(24, 48), s(26, 52), s(28, 56),
+];
+
+pub const QUEEN_MOBILITY: [i32; 28] = [
+    s( 0,  0), s( 1,  2), s( 2,  4), s( 3,  6),
+    s( 4,  8), s( 5, 10), s( 6, 12), s( 7, 14),
+    s( 8, 16), s( 9, 18), s(10, 20), s(11, 22),
+    s(12, 24), s(13, 26), s(14, 28), s(15, 30),
+    s(16, 32), s(17, 34), s(18, 36), s(19, 38),
+    s(20, 40), s(21, 42), s(22, 44), s(23, 46),
+    s(24, 48), s(25, 50), s(26, 52), s(27, 54),
 ];
 
 pub struct Eval<'a> {
@@ -125,12 +168,12 @@ impl Eval<'_> {
             (shifted & pawns).count_ones()
         };
 
-        score += doubled(1) as i32 * s(-9, -43);
-        score += doubled(2) as i32 * s(-3, -24);
+        score += doubled(1) as i32 * DOUBLED_PAWN_1;
+        score += doubled(2) as i32 * DOUBLED_PAWN_2;
 
         let occupied_files = self.pawn_files[color.to_index()];
         let files_without_neighbors = !((occupied_files << 1) | (occupied_files >> 1));
-        score += files_without_neighbors.count_ones() as i32 * s(-10, -11);
+        score += files_without_neighbors.count_ones() as i32 * ISOLATED_PAWN;
 
         for pawn in pawns {
             if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
@@ -149,7 +192,7 @@ impl Eval<'_> {
         let mut score = 0;
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
-            score += s(23, 55);
+            score += BISHOP_PAIR;
         }
 
         if color == Color::White { score } else { -score }
@@ -174,8 +217,8 @@ impl Eval<'_> {
 
         for rook_square in rooks {
             match self.file_status(color, rook_square.file()) {
-                FileStatus::Open => score += s(40, 9),
-                FileStatus::HalfOpen => score += s(20, 18),
+                FileStatus::Open => score += ROOK_OPEN_FILE,
+                FileStatus::HalfOpen => score += ROOK_HALF_OPEN_FILE,
                 FileStatus::Closed => {}
             }
         }
@@ -219,20 +262,20 @@ impl Eval<'_> {
         let shield_files = Self::pawn_file_mask(friendly_pawns & shield_mask);
         for &file in files {
             if shield_files & (1 << file.to_index()) == 0 {
-                score += s(-31, 19);
+                score += KING_NO_SHIELD;
             }
 
             match self.file_status(color, file) {
                 FileStatus::Open => {
-                    score += s(-20, -7);
+                    score += KING_OPEN_FILE;
                     if enemy_major_pieces {
-                        score += s(-11, -2);
+                        score += KING_OPEN_FILE_MAJOR;
                     }
                 }
                 FileStatus::HalfOpen => {
-                    score += s(-13, 13);
+                    score += KING_HALF_OPEN_FILE;
                     if enemy_major_pieces {
-                        score += s(-9, 5);
+                        score += KING_HALF_OPEN_FILE_MAJOR;
                     }
                 }
                 FileStatus::Closed => {}
@@ -280,10 +323,10 @@ impl Eval<'_> {
         } & !allied_pieces & !pawn_attacks).count_ones() as i32;
 
         match piece {
-            Piece::Knight => s(mobility * 4, mobility * 4),
-            Piece::Bishop => s(BISHOP_MOBILITY[mobility as usize], mobility * 5),
-            Piece::Rook => s(mobility * 2, mobility * 4),
-            Piece::Queen => s(mobility, mobility * 2),
+            Piece::Knight => KNIGHT_MOBILITY[mobility as usize],
+            Piece::Bishop => BISHOP_MOBILITY[mobility as usize],
+            Piece::Rook => ROOK_MOBILITY[mobility as usize],
+            Piece::Queen => QUEEN_MOBILITY[mobility as usize],
             _ => unreachable!(),
         }
     }
