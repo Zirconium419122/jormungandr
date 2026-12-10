@@ -22,6 +22,16 @@ pub const fn s(mg: i32, eg: i32) -> i32 {
     mg + (eg << 16)
 }
 
+#[inline(always)]
+pub const fn mg(score: i32) -> i16 {
+    score as u16 as i16
+}
+
+#[inline(always)]
+pub const fn eg(score: i32) -> i16 {
+    (((score + 0x8000) as u32) >> 16) as u16 as i16
+}
+
 pub const PIECE_VALUES_MG: [i32; 6] = [100, 345, 355, 493, 1011, 0];
 pub const PIECE_VALUES_EG: [i32; 6] = [100, 299, 318, 542, 1004, 0];
 
@@ -107,9 +117,6 @@ impl Eval<'_> {
             return 0;
         }
 
-        let mg_score = |score: i32| score as u16 as i16;
-        let eg_score = |score: i32| (((score + 0x8000) as u32) >> 16) as u16 as i16;
-
         for piece in PIECES {
             let material = s(PIECE_VALUES_MG[piece.to_index()], PIECE_VALUES_EG[piece.to_index()]);
 
@@ -140,7 +147,7 @@ impl Eval<'_> {
 
         score += mobility_score;
 
-        score = (mg_score(score) as i32 * (256 - game_phase) + eg_score(score) as i32 * game_phase) / 256;
+        score = (mg(score) as i32 * (256 - game_phase) + eg(score) as i32 * game_phase) / 256;
 
         if self.board.side_to_move == Color::White {
             score
@@ -172,7 +179,7 @@ impl Eval<'_> {
         score += doubled(2) as i32 * DOUBLED_PAWN_2;
 
         let occupied_files = self.pawn_files[color.to_index()];
-        let files_without_neighbors = !((occupied_files << 1) | (occupied_files >> 1));
+        let files_without_neighbors = occupied_files & !((occupied_files << 1) | (occupied_files >> 1));
         score += files_without_neighbors.count_ones() as i32 * ISOLATED_PAWN;
 
         for pawn in pawns {
