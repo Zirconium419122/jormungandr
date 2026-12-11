@@ -15,12 +15,10 @@ use chessframe::{
 };
 
 use crate::{
-    config::PARAMS,
-    eval::{Eval, PIECE_VALUES_EG},
-    move_sorter::MoveSorter,
-    time_management::TimeManagement,
-    transposition_table::{Bound, TranspositionTable},
+    config::PARAMS, eval::{Eval, PIECE_VALUES, eg}, move_sorter::MoveSorter, time_management::TimeManagement, transposition_table::{Bound, TranspositionTable},
 };
+#[cfg(feature = "tune")]
+use crate::config::Trace;
 
 pub type ReductionTable = [[u8; 32]; 32];
 
@@ -357,7 +355,7 @@ impl Search {
         let eval = if let Some(entry) = entry {
             entry.eval
         } else {
-            Eval::new(board).eval()
+            Eval::new(board).eval(#[cfg(feature = "tune")] &mut Trace::new())
         };
         self.eval_stack[ply as usize] = eval;
 
@@ -624,7 +622,7 @@ impl Search {
         let eval = if let Some(entry) = entry {
             entry.eval
         } else {
-            Eval::new(board).eval()
+            Eval::new(board).eval(#[cfg(feature = "tune")] &mut Trace::new())
         };
 
         let stand_pat = if in_check {
@@ -675,7 +673,7 @@ impl Search {
                     && !board.gives_check(mv)
                     && mv.promotion().is_none()
                 {
-                    let futility_score = futility_base + PIECE_VALUES_EG[captured.to_index()];
+                    let futility_score = futility_base + eg(PIECE_VALUES[captured.to_index()]) as i32;
 
                     if futility_score <= alpha {
                         continue;

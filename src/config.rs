@@ -75,3 +75,84 @@ search_params! {
 
     futility_margin: i32 = 168, 100, 200;
 }
+
+#[cfg(feature = "tune")]
+pub mod param {
+    use crate::eval::*;
+
+    pub const PIECE_VALUE_INDEX: usize = 0;
+
+    pub const DOUBLED_PAWN_1_INDEX: usize = PIECE_VALUE_INDEX + PIECE_VALUES.len();
+    pub const DOUBLED_PAWN_2_INDEX: usize = DOUBLED_PAWN_1_INDEX + 1;
+
+    pub const ISOLATED_PAWN_INDEX: usize = DOUBLED_PAWN_2_INDEX + 1;
+
+    pub const PAWN_PASSED_INDEX: usize = ISOLATED_PAWN_INDEX + 1;
+
+    pub const BISHOP_PAIR_INDEX: usize = PAWN_PASSED_INDEX + PAWN_PASSED.len();
+
+    pub const ROOK_OPEN_FILE_INDEX: usize = BISHOP_PAIR_INDEX + 1;
+    pub const ROOK_HALF_OPEN_FILE_INDEX: usize = ROOK_OPEN_FILE_INDEX + 1;
+
+    pub const KING_NO_SHIELD_INDEX: usize = ROOK_HALF_OPEN_FILE_INDEX + 1;
+    pub const KING_OPEN_FILE_INDEX: usize = KING_NO_SHIELD_INDEX + 1;
+    pub const KING_OPEN_FILE_MAJOR_INDEX: usize = KING_OPEN_FILE_INDEX + 1;
+    pub const KING_HALF_OPEN_FILE_INDEX: usize = KING_OPEN_FILE_MAJOR_INDEX + 1;
+    pub const KING_HALF_OPEN_FILE_MAJOR_INDEX: usize = KING_HALF_OPEN_FILE_INDEX + 1;
+
+    pub const KNIGHT_MOBILITY_INDEX: usize = KING_HALF_OPEN_FILE_MAJOR_INDEX + 1;
+    pub const BISHOP_MOBILITY_INDEX: usize = KNIGHT_MOBILITY_INDEX + KNIGHT_MOBILITY.len();
+    pub const ROOK_MOBILITY_INDEX: usize = BISHOP_MOBILITY_INDEX + BISHOP_MOBILITY.len();
+    pub const QUEEN_MOBILITY_INDEX: usize = ROOK_MOBILITY_INDEX + ROOK_MOBILITY.len();
+
+    pub const PSQT_INDEX: usize = QUEEN_MOBILITY_INDEX + QUEEN_MOBILITY.len();
+    pub const PSQT_COUNT: usize = 6 * 64;
+
+    pub const COUNT: usize = PSQT_INDEX + PSQT_COUNT;
+}
+
+#[cfg(feature = "tune")]
+pub struct Trace {
+    pub coefficients: [i32; param::COUNT],
+}
+
+#[cfg(feature = "tune")]
+impl Trace {
+    pub fn new() -> Trace {
+        Trace {
+            coefficients: [0; param::COUNT],
+        }
+    }
+
+    #[inline]
+    pub fn add(&mut self, index: usize, coefficient: i32) {
+        self.coefficients[index] += coefficient;
+    }
+
+    pub fn reconstruct(&self, weights: &[i32; param::COUNT]) -> (i32, i32) {
+        let mut mg_score = 0;
+        let mut eg_score = 0;
+
+        for (&coefficient, &weight) in self.coefficients.iter().zip(weights.iter()) {
+            use crate::eval::{eg, mg};
+
+            mg_score += coefficient * mg(weight) as i32;
+            eg_score += coefficient * eg(weight) as i32;
+        }
+
+        (mg_score, eg_score)
+    }
+}
+
+macro_rules! trace {
+    ($trace:expr, $id:expr, $value:expr, $count:expr, $sign:expr) => {{
+        let count = $count as i32;
+
+        #[cfg(feature = "tune")]
+        $trace.add($id, count * $sign);
+
+        count * $value
+    }};
+}
+
+pub(crate) use trace;

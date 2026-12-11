@@ -8,6 +8,9 @@ use chessframe::{
     square::Square,
 };
 
+use crate::config::trace;
+#[cfg(feature = "tune")]
+use crate::config::{Trace, param};
 use crate::piecesquaretable::PieceSquareTable;
 
 #[derive(PartialEq, Eq)]
@@ -32,8 +35,9 @@ pub const fn eg(score: i32) -> i16 {
     (((score + 0x8000) as u32) >> 16) as u16 as i16
 }
 
-pub const PIECE_VALUES_MG: [i32; 6] = [100, 345, 355, 493, 1011, 0];
-pub const PIECE_VALUES_EG: [i32; 6] = [100, 299, 318, 542, 1004, 0];
+pub const PIECE_VALUES: [i32; 6] = [
+    s(100, 100), s(345, 299), s(355, 318), s(493, 542), s(1011, 1004), s(0, 0),
+];
 
 pub const DOUBLED_PAWN_1: i32 = s(-9, -43);
 pub const DOUBLED_PAWN_2: i32 = s(-3, -24);
@@ -107,7 +111,7 @@ impl Eval<'_> {
         Eval { board, pawn_files }
     }
 
-    pub fn eval(&self) -> i32 {
+    pub fn eval(&self, #[cfg(feature = "tune")] trace: &mut Trace) -> i32 {
         let mut score = 0;
         let mut mobility_score = 0;
 
@@ -118,32 +122,42 @@ impl Eval<'_> {
         }
 
         for piece in PIECES {
-            let material = s(PIECE_VALUES_MG[piece.to_index()], PIECE_VALUES_EG[piece.to_index()]);
-
             for square in self.board.pieces_color(piece, Color::White) {
-                score += material + PieceSquareTable::read(square, piece, Color::White);
+                score += trace!(
+                    trace,
+                    param::PIECE_VALUE_INDEX + piece.to_index(),
+                    PIECE_VALUES[piece.to_index()],
+                    1,
+                    1
+                ) + PieceSquareTable::read(square, piece, Color::White, #[cfg(feature = "tune")] trace);
 
-                mobility_score += self.mobility_score(square, piece, Color::White);
+                mobility_score += self.mobility_score(square, piece, Color::White, #[cfg(feature = "tune")] trace);
             }
 
             for square in self.board.pieces_color(piece, Color::Black) {
-                score -= material + PieceSquareTable::read(square, piece, Color::Black);
+                score -= trace!(
+                    trace,
+                    param::PIECE_VALUE_INDEX + piece.to_index(),
+                    PIECE_VALUES[piece.to_index()],
+                    1,
+                    -1
+                ) + PieceSquareTable::read(square, piece, Color::Black, #[cfg(feature = "tune")] trace);
 
-                mobility_score -= self.mobility_score(square, piece, Color::Black);
+                mobility_score -= self.mobility_score(square, piece, Color::Black, #[cfg(feature = "tune")] trace);
             }
         }
 
-        score += self.pawn_structure_score(Color::White);
-        score += self.pawn_structure_score(Color::Black);
+        score += self.pawn_structure_score(Color::White, #[cfg(feature = "tune")] trace);
+        score += self.pawn_structure_score(Color::Black, #[cfg(feature = "tune")] trace);
 
-        score += self.piece_combination_score(Color::White);
-        score += self.piece_combination_score(Color::Black);
+        score += self.piece_combination_score(Color::White, #[cfg(feature = "tune")] trace);
+        score += self.piece_combination_score(Color::Black, #[cfg(feature = "tune")] trace);
 
-        score += self.rook_file_score(Color::White);
-        score += self.rook_file_score(Color::Black);
+        score += self.rook_file_score(Color::White, #[cfg(feature = "tune")] trace);
+        score += self.rook_file_score(Color::Black, #[cfg(feature = "tune")] trace);
 
-        score += self.king_safety_score(Color::White);
-        score += self.king_safety_score(Color::Black);
+        score += self.king_safety_score(Color::White, #[cfg(feature = "tune")] trace);
+        score += self.king_safety_score(Color::Black, #[cfg(feature = "tune")] trace);
 
         score += mobility_score;
 
@@ -162,9 +176,17 @@ impl Eval<'_> {
         (files | (files >> 8)).0 as u8
     }
 
-    pub fn pawn_structure_score(&self, color: Color) -> i32 {
+    pub fn pawn_structure_score(
+        &self,
+        color: Color,
+        #[cfg(feature = "tune")] trace: &mut Trace,
+    ) -> i32 {
         let pawns = self.board.pieces_color(Piece::Pawn, color);
         let enemy_pawns = self.board.pieces_color(Piece::Pawn, !color);
+
+        #[cfg(feature = "tune")]
+        let sign = if color == Color::White { 1 } else { -1 };
+
         let mut score = 0;
 
         let doubled = |ranks_apart: usize| {
@@ -175,12 +197,30 @@ impl Eval<'_> {
             (shifted & pawns).count_ones()
         };
 
-        score += doubled(1) as i32 * DOUBLED_PAWN_1;
-        score += doubled(2) as i32 * DOUBLED_PAWN_2;
+        score += trace!(
+            trace,
+            param::DOUBLED_PAWN_1_INDEX,
+            DOUBLED_PAWN_1,
+            doubled(1),
+            sign
+        );
+        score += trace!(
+            trace,
+            param::DOUBLED_PAWN_2_INDEX,
+            DOUBLED_PAWN_2,
+            doubled(2),
+            sign
+        );
 
         let occupied_files = self.pawn_files[color.to_index()];
         let files_without_neighbors = occupied_files & !((occupied_files << 1) | (occupied_files >> 1));
-        score += files_without_neighbors.count_ones() as i32 * ISOLATED_PAWN;
+        score += trace!(
+            trace,
+            param::ISOLATED_PAWN_INDEX,
+            ISOLATED_PAWN,
+            files_without_neighbors.count_ones(),
+            sign
+        );
 
         for pawn in pawns {
             if PASSED_PAWN[color.to_index()][pawn.to_index()] & enemy_pawns == EMPTY {
@@ -188,18 +228,31 @@ impl Eval<'_> {
                     .rank()
                     .to_index()
                     .abs_diff(color.to_backrank().to_index());
-                score += PAWN_PASSED[index];
+                score += trace!(
+                    trace,
+                    param::PAWN_PASSED_INDEX + index,
+                    PAWN_PASSED[index],
+                    1,
+                    sign
+                );
             }
         }
 
         if color == Color::White { score } else { -score }
     }
 
-    pub fn piece_combination_score(&self, color: Color) -> i32 {
+    pub fn piece_combination_score(
+        &self,
+        color: Color,
+        #[cfg(feature = "tune")] trace: &mut Trace,
+    ) -> i32 {
+        #[cfg(feature = "tune")]
+        let sign = if color == Color::White { 1 } else { -1 };
+
         let mut score = 0;
 
         if self.board.pieces_color(Piece::Bishop, color).count_ones() >= 2 {
-            score += BISHOP_PAIR;
+            score += trace!(trace, param::BISHOP_PAIR_INDEX, BISHOP_PAIR, 1, sign);
         }
 
         if color == Color::White { score } else { -score }
@@ -217,15 +270,37 @@ impl Eval<'_> {
         }
     }
 
-    pub fn rook_file_score(&self, color: Color) -> i32 {
+    pub fn rook_file_score(
+        &self,
+        color: Color,
+        #[cfg(feature = "tune")] trace: &mut Trace,
+    ) -> i32 {
         let rooks = self.board.pieces_color(Piece::Rook, color);
+        #[cfg(feature = "tune")]
+        let sign = if color == Color::White { 1 } else { -1 };
 
         let mut score = 0;
 
         for rook_square in rooks {
             match self.file_status(color, rook_square.file()) {
-                FileStatus::Open => score += ROOK_OPEN_FILE,
-                FileStatus::HalfOpen => score += ROOK_HALF_OPEN_FILE,
+                FileStatus::Open => {
+                    score += trace!(
+                        trace,
+                        param::ROOK_OPEN_FILE_INDEX,
+                        ROOK_OPEN_FILE,
+                        1,
+                        sign
+                    );
+                }
+                FileStatus::HalfOpen => {
+                    score += trace!(
+                        trace,
+                        param::ROOK_HALF_OPEN_FILE_INDEX,
+                        ROOK_HALF_OPEN_FILE,
+                        1,
+                        sign
+                    );
+                }
                 FileStatus::Closed => {}
             }
         }
@@ -233,7 +308,11 @@ impl Eval<'_> {
         if color == Color::White { score } else { -score }
     }
 
-    pub fn king_safety_score(&self, color: Color) -> i32 {
+    pub fn king_safety_score(
+        &self,
+        color: Color,
+        #[cfg(feature = "tune")] trace: &mut Trace,
+    ) -> i32 {
         let king_square = match self
             .board
             .pieces_color(Piece::King, color)
@@ -258,6 +337,9 @@ impl Eval<'_> {
             }
         }
 
+        #[cfg(feature = "tune")]
+        let sign = if color == Color::White { 1 } else { -1 };
+
         let mut score = 0;
 
         let files: &[File] = match king_square.file() {
@@ -269,20 +351,50 @@ impl Eval<'_> {
         let shield_files = Self::pawn_file_mask(friendly_pawns & shield_mask);
         for &file in files {
             if shield_files & (1 << file.to_index()) == 0 {
-                score += KING_NO_SHIELD;
+                score += trace!(
+                    trace,
+                    param::KING_NO_SHIELD_INDEX,
+                    KING_NO_SHIELD,
+                    1,
+                    sign
+                );
             }
 
             match self.file_status(color, file) {
                 FileStatus::Open => {
-                    score += KING_OPEN_FILE;
+                    score += trace!(
+                        trace,
+                        param::KING_OPEN_FILE_INDEX,
+                        KING_OPEN_FILE,
+                        1,
+                        sign
+                    );
                     if enemy_major_pieces {
-                        score += KING_OPEN_FILE_MAJOR;
+                        score += trace!(
+                            trace,
+                            param::KING_OPEN_FILE_MAJOR_INDEX,
+                            KING_OPEN_FILE_MAJOR,
+                            1,
+                            sign
+                        );
                     }
                 }
                 FileStatus::HalfOpen => {
-                    score += KING_HALF_OPEN_FILE;
+                    score += trace!(
+                        trace,
+                        param::KING_HALF_OPEN_FILE_INDEX,
+                        KING_HALF_OPEN_FILE,
+                        1,
+                        sign
+                    );
                     if enemy_major_pieces {
-                        score += KING_HALF_OPEN_FILE_MAJOR;
+                        score += trace!(
+                            trace,
+                            param::KING_HALF_OPEN_FILE_MAJOR_INDEX,
+                            KING_HALF_OPEN_FILE_MAJOR,
+                            1,
+                            sign
+                        );
                     }
                 }
                 FileStatus::Closed => {}
@@ -311,10 +423,13 @@ impl Eval<'_> {
         false
     }
 
-    pub fn mobility_score(&self, square: Square, piece: Piece, color: Color) -> i32 {
+    pub fn mobility_score(&self, square: Square, piece: Piece, color: Color, #[cfg(feature = "tune")] trace: &mut Trace) -> i32 {
         if piece == Piece::Pawn || piece == Piece::King {
             return 0;
         }
+
+        #[cfg(feature = "tune")]
+        let sign = if color == Color::White { 1 } else { -1 };
 
         let allied_pieces = self.board.occupancy(color);
         let combined = self.board.combined();
@@ -327,13 +442,13 @@ impl Eval<'_> {
             Piece::Rook => get_rook_moves(square, combined),
             Piece::Queen => get_bishop_moves(square, combined) | get_rook_moves(square, combined),
             _ => unreachable!(),
-        } & !allied_pieces & !pawn_attacks).count_ones() as i32;
+        } & !allied_pieces & !pawn_attacks).count_ones() as usize;
 
         match piece {
-            Piece::Knight => KNIGHT_MOBILITY[mobility as usize],
-            Piece::Bishop => BISHOP_MOBILITY[mobility as usize],
-            Piece::Rook => ROOK_MOBILITY[mobility as usize],
-            Piece::Queen => QUEEN_MOBILITY[mobility as usize],
+            Piece::Knight => trace!(trace, param::KNIGHT_MOBILITY_INDEX + mobility, KNIGHT_MOBILITY[mobility], 1, sign),
+            Piece::Bishop => trace!(trace, param::BISHOP_MOBILITY_INDEX + mobility, BISHOP_MOBILITY[mobility], 1, sign),
+            Piece::Rook => trace!(trace, param::ROOK_MOBILITY_INDEX + mobility, ROOK_MOBILITY[mobility], 1, sign),
+            Piece::Queen => trace!(trace, param::QUEEN_MOBILITY_INDEX + mobility, QUEEN_MOBILITY[mobility], 1, sign),
             _ => unreachable!(),
         }
     }

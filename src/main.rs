@@ -1,13 +1,4 @@
-use engine::Engine;
-
-mod config;
-mod engine;
-mod eval;
-mod move_sorter;
-mod piecesquaretable;
-mod search;
-mod time_management;
-mod transposition_table;
+use jormungandr::engine::Engine;
 
 fn main() {
     let mut engine = Engine::new();

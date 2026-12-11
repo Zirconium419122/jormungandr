@@ -2,11 +2,14 @@ use chessframe::{color::Color, piece::Piece, square::Square};
 
 use crate::eval::s;
 
+#[cfg(feature = "tune")]
+use crate::config::Trace;
+
 pub struct PieceSquareTable;
 
 #[rustfmt::skip]
 impl PieceSquareTable {
-    pub const PAWN: [i8; 64] = [
+    pub const PAWN_MG: [i16; 64] = [
           0,  0,  0,  0,  0,  0,  0,  0,
          60, 60, 60, 60, 60, 60, 60, 60,
          20, 20, 20, 25, 25, 20, 20, 20,
@@ -17,7 +20,7 @@ impl PieceSquareTable {
           0,  0,  0,  0,  0,  0,  0,  0,
     ];
 
-    pub const PAWN_END: [i8; 64] = [
+    pub const PAWN_EG: [i16; 64] = [
           0,  0,  0,  0,  0,  0,  0,  0,
          80, 80, 80, 80, 80, 80, 80, 80,
          60, 60, 60, 60, 60, 60, 60, 60,
@@ -28,7 +31,7 @@ impl PieceSquareTable {
           0,  0,  0,  0,  0,  0,  0,  0,
     ];
 
-    pub const KNIGHT: [i8; 64] = [
+    pub const KNIGHT_MG: [i16; 64] = [
         -50,-40,-30,-30,-30,-30,-40,-50,
         -40,-20,  0,  0,  0,  0,-20,-40,
         -30,  0, 10, 15, 15, 10,  0,-30,
@@ -39,7 +42,18 @@ impl PieceSquareTable {
         -50,-40,-30,-30,-30,-30,-40,-50,
     ];
 
-    pub const BISHOP: [i8; 64] = [
+    pub const KNIGHT_EG: [i16; 64] = [
+        -50,-40,-30,-30,-30,-30,-40,-50,
+        -40,-20,  0,  0,  0,  0,-20,-40,
+        -30,  0, 10, 15, 15, 10,  0,-30,
+        -30,  0, 15, 20, 20, 15,  0,-30,
+        -30,  0, 15, 20, 20, 15,  0,-30,
+        -30,  0, 10, 15, 15, 10,  0,-30,
+        -40,-20,  0,  5,  5,  0,-20,-40,
+        -50,-40,-30,-30,-30,-30,-40,-50,
+    ];
+
+    pub const BISHOP_MG: [i16; 64] = [
         -20,-10,-10,-10,-10,-10,-10,-20,
         -10,  0,  0,  0,  0,  0,  0,-10,
         -10,  0,  5, 10, 10,  5,  0,-10,
@@ -50,7 +64,18 @@ impl PieceSquareTable {
         -20,-10,-10,-10,-10,-10,-10,-20,
     ];
 
-    pub const ROOK: [i8; 64] = [
+    pub const BISHOP_EG: [i16; 64] = [
+        -20,-10,-10,-10,-10,-10,-10,-20,
+        -10,  0,  0,  0,  0,  0,  0,-10,
+        -10,  0,  5, 10, 10,  5,  0,-10,
+        -10,  5,  5, 10, 10,  5,  5,-10,
+        -10,  0, 10, 10, 10, 10,  0,-10,
+        -10, 10, 10, 10, 10, 10, 10,-10,
+        -10, 15,  0,  0,  0,  0, 15,-10,
+        -20,-10,-10,-10,-10,-10,-10,-20,
+    ];
+
+    pub const ROOK_MG: [i16; 64] = [
          0,  0,  0,  0,  0,  0,  0,  0,
          5, 10, 10, 10, 10, 10, 10,  5,
         -5,  0,  0,  0,  0,  0,  0, -5,
@@ -61,7 +86,18 @@ impl PieceSquareTable {
          0,  0,  0,  5,  5,  0,  0,  0,
     ];
 
-    pub const QUEEN: [i8; 64] = [
+    pub const ROOK_EG: [i16; 64] = [
+         0,  0,  0,  0,  0,  0,  0,  0,
+         5, 10, 10, 10, 10, 10, 10,  5,
+        -5,  0,  0,  0,  0,  0,  0, -5,
+        -5,  0,  0,  0,  0,  0,  0, -5,
+        -5,  0,  0,  0,  0,  0,  0, -5,
+        -5,  0,  0,  0,  0,  0,  0, -5,
+        -5,  0,  0,  0,  0,  0,  0, -5,
+         0,  0,  0,  5,  5,  0,  0,  0,
+    ];
+
+    pub const QUEEN_MG: [i16; 64] = [
         -20,-10,-10, -5, -5,-10,-10,-20,
         -10,  0,  0,  0,  0,  0,  0,-10,
         -10,  0,  5,  5,  5,  5,  0,-10,
@@ -72,7 +108,18 @@ impl PieceSquareTable {
         -20,-10,-10, -5, -5,-10,-10,-20,
     ];
 
-    pub const KING: [i8; 64] = [
+    pub const QUEEN_EG: [i16; 64] = [
+        -20,-10,-10, -5, -5,-10,-10,-20,
+        -10,  0,  0,  0,  0,  0,  0,-10,
+        -10,  0,  5,  5,  5,  5,  0,-10,
+         -5,  0,  5,  5,  5,  5,  0, -5,
+         -5,  0,  5,  5,  5,  5,  0, -5,
+        -10,  0,  5,  5,  5,  5,  0,-10,
+        -10,  0,  0,  0,  0,  0,  0,-10,
+        -20,-10,-10, -5, -5,-10,-10,-20,
+    ];
+
+    pub const KING_MG: [i16; 64] = [
         -30,-40,-40,-50,-50,-40,-40,-30,
         -30,-40,-40,-50,-50,-40,-40,-30,
         -30,-40,-40,-50,-50,-40,-40,-30,
@@ -83,7 +130,7 @@ impl PieceSquareTable {
          25, 30, 30,  0,  0,  0, 30, 25,
     ];
 
-    pub const KING_END: [i8; 64] = [
+    pub const KING_EG: [i16; 64] = [
         -50,-40,-30,-20,-20,-30,-40,-50,
         -30,-20,-10,  0,  0,-10,-20,-30,
         -30,-10, 20, 30, 30, 20,-10,-30,
@@ -94,22 +141,22 @@ impl PieceSquareTable {
         -50,-30,-30,-30,-30,-30,-30,-50,
     ];
 
-    pub const TABLES_MG: [[i8; 64]; 6] = [
-        Self::PAWN,
-        Self::KNIGHT,
-        Self::BISHOP,
-        Self::ROOK,
-        Self::QUEEN,
-        Self::KING,
+    pub const TABLES_MG: [[i16; 64]; 6] = [
+        Self::PAWN_MG,
+        Self::KNIGHT_MG,
+        Self::BISHOP_MG,
+        Self::ROOK_MG,
+        Self::QUEEN_MG,
+        Self::KING_MG,
     ];
 
-    pub const TABLES_EG: [[i8; 64]; 6] = [
-        Self::PAWN_END,
-        Self::KNIGHT,
-        Self::BISHOP,
-        Self::ROOK,
-        Self::QUEEN,
-        Self::KING_END,
+    pub const TABLES_EG: [[i16; 64]; 6] = [
+        Self::PAWN_EG,
+        Self::KNIGHT_EG,
+        Self::BISHOP_EG,
+        Self::ROOK_EG,
+        Self::QUEEN_EG,
+        Self::KING_EG,
     ];
 
     const PACKED: [[[i32; 64]; 6]; 2] = Self::pack_tables();
@@ -139,7 +186,22 @@ impl PieceSquareTable {
     }
 
     #[inline]
-    pub fn read(square: Square, piece: Piece, color: Color) -> i32 {
+    pub fn read(square: Square, piece: Piece, color: Color, #[cfg(feature = "tune")] trace: &mut Trace) -> i32 {
+        #[cfg(feature = "tune")]
+        {
+            use crate::config::param;
+
+            let (relative_square, sign) = match color {
+                Color::White => (square.to_index() ^ 56, 1),
+                Color::Black => (square.to_index(), -1),
+            };
+
+            trace.add(
+                param::PSQT_INDEX + piece.to_index() * 64 + relative_square,
+                sign,
+            );
+        }
+
         unsafe {
             *Self::PACKED
                 .get_unchecked(color.to_index())

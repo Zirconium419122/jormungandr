@@ -8,7 +8,7 @@ use chessframe::{
     square::Square,
 };
 
-use crate::eval::PIECE_VALUES_EG;
+use crate::eval::{PIECE_VALUES, eg};
 
 #[allow(dead_code)]
 pub const MVV_LVA: [i8; 36] = [
@@ -90,7 +90,7 @@ impl MoveSorter {
         }
 
         if let Some(promotion) = mv.promotion() {
-            return 40_000 + PIECE_VALUES_EG[promotion.to_index()];
+            return 40_000 + eg(PIECE_VALUES[promotion.to_index()]) as i32;
         }
 
         if board.combined().is_set(mv.to) {
@@ -136,7 +136,7 @@ impl MoveSorter {
         let mut gain = [0; 16];
         let mut depth = 0;
 
-        gain[0] = PIECE_VALUES_EG[victim.to_index()];
+        gain[0] = eg(PIECE_VALUES[victim.to_index()]) as i32;
 
         loop {
             let attackers = Self::attackers_to(board, target, side, occ);
@@ -158,7 +158,7 @@ impl MoveSorter {
 
             depth += 1;
 
-            gain[depth] = PIECE_VALUES_EG[attacker_piece.to_index()] - gain[depth - 1];
+            gain[depth] = eg(PIECE_VALUES[attacker_piece.to_index()]) as i32 - gain[depth - 1];
 
             occ.clear_bit(from_square);
 
