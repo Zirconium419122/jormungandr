@@ -5,6 +5,12 @@ edition = "2024"
 repository = "https://github.com/Zirconium419122/jormungandr"
 license = "GPL-3.0"
 publish = false
+default-run = "jormungandr"
+
+[[bin]]
+name = "tuner"
+path = "src/tuner/main.rs"
+required-features = ["tune"]
 
 [dependencies]
 chessframe = { git = "https://github.com/Zirconium419122/chessframe.git" }
