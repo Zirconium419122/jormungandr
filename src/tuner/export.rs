@@ -12,11 +12,11 @@ fn print_table(name: &str, weights: &[Weight]) {
     println!("pub const {name}: [i32; {}] = [", weights.len());
 
     for row in weights.chunks(4) {
-        print!("    ");
+        print!("   ");
 
         for weight in row {
             print!(
-                "s({:4}, {:4}), ",
+                " s({:3}, {:3}),",
                 weight.mg.round() as i32,
                 weight.eg.round() as i32,
             );
@@ -35,13 +35,9 @@ fn print_psqt(name: &str, weights: &[Weight], midgame: bool) {
         print!("    ");
 
         for weight in rank {
-            let value = if midgame {
-                weight.mg
-            } else {
-                weight.eg
-            };
+            let value = if midgame { weight.mg } else { weight.eg };
 
-            print!("{:4}, ", value.round() as i32);
+            print!("{:3},", value.round() as i32);
         }
 
         println!();
@@ -84,10 +80,7 @@ pub fn export_weights(weights: &[Weight]) {
         print_weight(name, weights[index]);
     }
 
-    let pieces = [
-        "PAWN", "KNIGHT", "BISHOP",
-        "ROOK", "QUEEN", "KING",
-    ];
+    let pieces = ["PAWN", "KNIGHT", "BISHOP", "ROOK", "QUEEN", "KING"];
 
     for (piece, name) in pieces.iter().enumerate() {
         let index = PSQT_INDEX + piece * 64;

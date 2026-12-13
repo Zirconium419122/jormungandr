@@ -1,73 +1,61 @@
-use std::{fs::File, io::{self, BufRead, BufReader, Write}};
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Write},
+};
 
 use chessframe::{board::Board, color::Color};
-use jormungandr::{config::{param, Trace}, eval::Eval};
+use jormungandr::{
+    config::{param, Trace},
+    eval::Eval,
+};
 
-use super::{evaluate, Weight};
+use crate::{evaluate_features, Weight};
 
-pub(super) struct Feature {
-    pub(super) index: usize,
-    pub(super) coefficient: i32,
+pub struct Feature {
+    pub index: usize,
+    pub coefficient: i32,
 }
 
-pub(super) struct Entry {
-    pub(super) result: f64,
-    pub(super) phase: f64,
-    pub(super) features: Vec<Feature>,
+pub struct Entry {
+    pub result: f64,
+    pub phase: f64,
+    pub base_eval: f64,
+    pub features: Vec<Feature>,
 }
 
 impl Entry {
-    pub(super) fn from_board(board: &Board, result: f64, weights: &[Weight]) -> Entry {
+    fn from_board(board: &Board, result: f64) -> Entry {
         let mut trace = Trace::new();
 
-        let original_eval = Eval::new(board).eval(&mut trace);
+        let original_eval = Eval::new(board).eval(&mut trace) as f64;
+        let base_eval = match board.side_to_move {
+            Color::White => original_eval,
+            Color::Black => -original_eval,
+        };
 
-        let phase =
-            1.0 - Eval::calculate_game_phase(board) as f64 / 256.0;
+        let phase = 1.0 - Eval::calculate_game_phase(board) as f64 / 256.0;
 
         let features = trace
             .coefficients
             .iter()
             .enumerate()
             .filter(|&(_, &coefficient)| coefficient != 0)
-            .map(|(index, &coefficient)| Feature {
-                index,
-                coefficient,
-            })
+            .map(|(index, &coefficient)| Feature { index, coefficient })
             .collect();
 
-        let entry = Entry {
+        Entry {
             result,
             phase,
+            base_eval,
             features,
-        };
-
-        let reconstructed = evaluate(&entry, weights);
-
-        let expected = match board.side_to_move {
-            Color::White => original_eval,
-            Color::Black => -original_eval,
-        };
-
-        assert!(
-            (reconstructed - expected as f64).abs() <= 1.0,
-            "Evaluation mismatch: original={expected}, \
-             reconstructed={reconstructed}"
-        );
-
-        entry
+        }
     }
 
-    pub(super) fn write_entry(&self, writer: &mut impl Write, fen: &str) -> io::Result<()> {
+    pub fn write_entry(&self, writer: &mut impl Write, fen: &str) -> io::Result<()> {
         write!(writer, "{} {}", self.result, self.phase)?;
 
         for feature in &self.features {
-            write!(
-                writer,
-                " {}:{}",
-                feature.index,
-                feature.coefficient,
-            )?;
+            write!(writer, " {}:{}", feature.index, feature.coefficient,)?;
         }
 
         writeln!(writer, " {fen}")
@@ -85,9 +73,10 @@ impl Entry {
 // Coefficients are signed and relative to White.
 //
 // Empty lines and lines beginning with '#' are ignored.
-pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
-    let file = File::open(path)
-        .unwrap_or_else(|err| panic!("failed to open '{path}': {err}"));
+pub fn load_dataset(path: &str, original_weights: &[Weight]) -> Vec<Entry> {
+    let file = File::open(path).unwrap_or_else(|err| panic!("failed to open '{path}': {err}"));
+
+    let mut warned = false;
 
     BufReader::new(file)
         .lines()
@@ -95,9 +84,8 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
         .filter_map(|(line_index, line)| {
             let line_number = line_index + 1;
 
-            let line = line.unwrap_or_else(|err| {
-                panic!("failed to read line {line_number}: {err}")
-            });
+            let line =
+                line.unwrap_or_else(|err| panic!("failed to read line {line_number}: {err}"));
 
             let line = line.trim();
 
@@ -111,9 +99,7 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
                 .next()
                 .expect("missing result")
                 .parse()
-                .unwrap_or_else(|err| {
-                    panic!("invalid result on line {line_number}: {err}")
-                });
+                .unwrap_or_else(|err| panic!("invalid result on line {line_number}: {err}"));
 
             assert!(
                 matches!(result, 0.0 | 0.5 | 1.0),
@@ -125,7 +111,7 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
                 let fen = fields.collect::<Vec<_>>().join(" ");
                 let board = Board::from_fen(&fen);
 
-                return Some(Entry::from_board(&board, result, weights));
+                return Some(Entry::from_board(&board, result));
             }
 
             // Precomputed feature format.
@@ -133,9 +119,7 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
                 .next()
                 .expect("missing phase")
                 .parse()
-                .unwrap_or_else(|err| {
-                    panic!("invalid phase on line {line_number}: {err}")
-                });
+                .unwrap_or_else(|err| panic!("invalid phase on line {line_number}: {err}"));
 
             assert!(
                 (0.0..=1.0).contains(&phase),
@@ -144,14 +128,12 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
 
             let mut features = Vec::new();
 
-            while let Some(field) =
-                fields.next_if(|field| field.contains(':'))
-            {
+            while let Some(field) = fields.next_if(|field| field.contains(':')) {
                 let (index, coefficient) = field.split_once(':').unwrap();
 
-                let index: usize = index.parse().unwrap_or_else(|err| {
-                    panic!("invalid index on line {line_number}: {err}")
-                });
+                let index: usize = index
+                    .parse()
+                    .unwrap_or_else(|err| panic!("invalid index on line {line_number}: {err}"));
 
                 let coefficient: i32 = coefficient.parse().unwrap_or_else(|err| {
                     panic!("invalid coefficient on line {line_number}: {err}")
@@ -163,10 +145,7 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
                 );
 
                 if coefficient != 0 {
-                    features.push(Feature {
-                        index,
-                        coefficient,
-                    });
+                    features.push(Feature { index, coefficient });
                 }
             }
 
@@ -175,17 +154,31 @@ pub(super) fn load_dataset(path: &str, weights: &[Weight]) -> Vec<Entry> {
 
             if !fen.is_empty() {
                 assert!(
-                    fen.split_whitespace().count() == 6
-                        && fen.contains('/'),
+                    fen.split_whitespace().count() == 6 && fen.contains('/'),
                     "invalid FEN format on line {line_number}"
                 );
+                let board = Board::from_fen(&fen);
+                return Some(Entry::from_board(&board, result));
             }
 
-            Some(Entry {
+            if !warned {
+                eprintln!(
+                    "Warning: '{path}' contains cached entries without a FEN; \
+                     assuming a complete linear trace for their base evaluation."
+                );
+                warned = true;
+            }
+
+            let mut entry = Entry {
                 result,
                 phase,
+                base_eval: 0.0,
                 features,
-            })
+            };
+
+            entry.base_eval = evaluate_features(&entry, original_weights);
+
+            Some(entry)
         })
         .collect()
 }

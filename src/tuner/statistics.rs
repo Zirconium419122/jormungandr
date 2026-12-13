@@ -1,8 +1,8 @@
 use jormungandr::config::param;
 
-use super::{dataset::Entry, evaluate, is_tunable, sigmoid, Weight};
+use crate::{dataset::Entry, evaluate, is_tunable, sigmoid, Weight};
 
-pub(super) fn mean_squared_error(
+pub fn mean_squared_error(
     dataset: &[Entry],
     weights: &[Weight],
     k: f64,
@@ -63,7 +63,7 @@ fn format_ranges(indices: &[usize]) -> String {
     }
 }
 
-pub(super) fn report_coverage(dataset: &[Entry]) {
+fn report_coverage(dataset: &[Entry]) {
     let mut coverage = [0usize; param::COUNT];
 
     for entry in dataset {
@@ -78,9 +78,7 @@ pub(super) fn report_coverage(dataset: &[Entry]) {
     let unused: Vec<usize> = coverage
         .iter()
         .enumerate()
-        .filter_map(|(index, &count)| {
-            (count == 0 && is_tunable(index)).then_some(index)
-        })
+        .filter_map(|(index, &count)| (count == 0 && is_tunable(index)).then_some(index))
         .collect();
     let used = tunable - unused.len();
     let percent = if tunable == 0 {
@@ -96,7 +94,7 @@ pub(super) fn report_coverage(dataset: &[Entry]) {
     eprintln!("  Unused indices:       {}", format_ranges(&unused));
 }
 
-pub(super) fn report_dataset(dataset: &[Entry], validation: &[Entry]) {
+pub fn report_dataset(dataset: &[Entry], validation: &[Entry]) {
     let total = dataset.len() + validation.len();
     let train_pct = 100.0 * dataset.len() as f64 / total as f64;
     let valid_pct = 100.0 * validation.len() as f64 / total as f64;
@@ -110,12 +108,12 @@ pub(super) fn report_dataset(dataset: &[Entry], validation: &[Entry]) {
     report_coverage(dataset);
 }
 
-pub(super) fn report_k(k: f64) {
+pub fn report_k(k: f64) {
     eprintln!("\nCalibration");
     eprintln!("  Optimal K: {k:.10}");
 }
 
-pub(super) struct TrainingReport {
+pub struct TrainingReport {
     started: std::time::Instant,
     initial_training: f64,
     initial_validation: f64,
@@ -126,7 +124,7 @@ pub(super) struct TrainingReport {
     best_epoch: usize,
 }
 
-pub(super) fn report_initial(initial_error: f64, initial_validation: f64) -> TrainingReport {
+pub fn report_initial(initial_error: f64, initial_validation: f64) -> TrainingReport {
     eprintln!("\nTraining loss (MSE; delta = current - previous report)");
     eprintln!("{:>6}  {:>12}  {:>13}  {:>12}  {:>13}  {:>9}  {}",
         "Epoch", "Train MSE", "Train delta", "Valid MSE", "Valid delta", "Elapsed", "Best");
@@ -146,11 +144,11 @@ pub(super) fn report_initial(initial_error: f64, initial_validation: f64) -> Tra
     }
 }
 
-pub(super) fn report_epoch(
+pub fn report_epoch(
     report: &mut TrainingReport,
     epoch: usize,
     error: f64,
-    validation_error: f64,
+    validation_error: f64
 ) {
     let training_delta = error - report.previous_training;
     let validation_delta = validation_error - report.previous_validation;
@@ -169,7 +167,7 @@ pub(super) fn report_epoch(
     report.previous_epoch = epoch;
 }
 
-pub(super) fn report_final(report: &TrainingReport, best_error: f64, rounded_error: f64) {
+pub fn report_final(report: &TrainingReport, best_error: f64, rounded_error: f64) {
     let improvement = report.initial_validation - best_error;
     let improvement_pct = if report.initial_validation > 0.0 {
         100.0 * improvement / report.initial_validation

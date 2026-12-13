@@ -3,7 +3,9 @@ use jormungandr::{config::param, eval::*, piecesquaretable::PieceSquareTable};
 use crate::{
     dataset::{load_dataset, Entry},
     export::export_weights,
-    statistics::{mean_squared_error, report_dataset, report_epoch, report_final, report_initial, report_k},
+    statistics::{
+        mean_squared_error, report_dataset, report_epoch, report_final, report_initial, report_k,
+    },
 };
 
 mod dataset;
@@ -74,7 +76,7 @@ fn initial_weights() -> [Weight; param::COUNT] {
     })
 }
 
-fn evaluate(entry: &Entry, weights: &[Weight]) -> f64 {
+fn evaluate_features(entry: &Entry, weights: &[Weight]) -> f64 {
     let mut mg = 0.0;
     let mut eg = 0.0;
 
@@ -88,6 +90,10 @@ fn evaluate(entry: &Entry, weights: &[Weight]) -> f64 {
     mg * entry.phase + eg * (1.0 - entry.phase)
 }
 
+fn evaluate(entry: &Entry, adjustments: &[Weight]) -> f64 {
+    entry.base_eval + evaluate_features(entry, adjustments)
+}
+
 #[inline]
 fn sigmoid(eval: f64, k: f64) -> f64 {
     1.0 / (1.0 + std::f64::consts::E.powf(-k * eval))
@@ -98,9 +104,7 @@ fn optimal_k(dataset: &[Entry], weights: &[Weight]) -> f64 {
 
     let positions: Vec<(f64, f64)> = dataset
         .iter()
-        .map(|entry| {
-            (evaluate(entry, weights), entry.result)
-        })
+        .map(|entry| (evaluate(entry, weights), entry.result))
         .collect();
 
     let error = |k: f64| -> f64 {
@@ -204,34 +208,32 @@ fn update_weights(
         a.mg += g.mg * g.mg;
         a.eg += g.eg * g.eg;
 
-        w.mg -= learning_rate * g.mg
-            / (a.mg + EPSILON).sqrt();
+        w.mg -= learning_rate * g.mg / (a.mg + EPSILON).sqrt();
 
-        w.eg -= learning_rate * g.eg
-            / (a.eg + EPSILON).sqrt();
+        w.eg -= learning_rate * g.eg / (a.eg + EPSILON).sqrt();
     }
 }
 
 fn main() {
-    const EPOCHS: usize = 5_000;
-    const LEARNING_RATE: f64 = 5.0;
+    const EPOCHS: usize = 10_000;
+    const LEARNING_RATE: f64 = 1.0;
     const REPORT_INTERVAL: usize = 100;
 
-    let mut weights = initial_weights();
+    let original_weights = initial_weights();
+
+    let mut weights = [Weight::default(); param::COUNT];
 
     let mut gradients = [Weight::default(); param::COUNT];
     let mut accumulated = [Weight::default(); param::COUNT];
 
     let mut args = std::env::args().skip(1);
 
-    let train_path = args.next()
-        .expect("missing training dataset");
+    let train_path = args.next().expect("missing training dataset");
 
-    let validation_path = args.next()
-        .expect("missing validation dataset");
+    let validation_path = args.next().expect("missing validation dataset");
 
-    let dataset = load_dataset(&train_path, &weights);
-    let validation = load_dataset(&validation_path, &weights);
+    let dataset = load_dataset(&train_path, &original_weights);
+    let validation = load_dataset(&validation_path, &original_weights);
 
     assert!(!dataset.is_empty());
     assert!(!validation.is_empty());
@@ -270,8 +272,7 @@ fn main() {
         if epoch % REPORT_INTERVAL == 0 || epoch == EPOCHS {
             let error = mean_squared_error(&dataset, &weights, k);
 
-            let validation_error =
-                mean_squared_error(&validation, &weights, k);
+            let validation_error = mean_squared_error(&validation, &weights, k);
 
             if validation_error < best_error {
                 best_error = validation_error;
@@ -282,15 +283,19 @@ fn main() {
         }
     }
 
-    let rounded_weights = best_weights.map(|weight| Weight {
-        mg: weight.mg.round(),
-        eg: weight.eg.round(),
+    let rounded_weights: [Weight; param::COUNT] = std::array::from_fn(|i| Weight {
+        mg: (original_weights[i].mg + best_weights[i].mg).round(),
+        eg: (original_weights[i].eg + best_weights[i].eg).round(),
     });
 
-    let rounded_error =
-        mean_squared_error(&validation, &rounded_weights, k);
+    let rounded_adjustments: [Weight; param::COUNT] = std::array::from_fn(|i| Weight {
+        mg: rounded_weights[i].mg - original_weights[i].mg,
+        eg: rounded_weights[i].eg - original_weights[i].eg,
+    });
+
+    let rounded_error = mean_squared_error(&validation, &rounded_adjustments, k);
 
     report_final(&report, best_error, rounded_error);
 
-    export_weights(&best_weights);
+    export_weights(&rounded_weights);
 }
