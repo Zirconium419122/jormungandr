@@ -423,6 +423,7 @@ impl Eval<'_> {
         false
     }
 
+    #[inline(always)]
     pub fn mobility_score(&self, square: Square, piece: Piece, color: Color, #[cfg(feature = "tune")] trace: &mut Trace) -> i32 {
         if piece == Piece::Pawn || piece == Piece::King {
             return 0;

@@ -20,7 +20,7 @@ pub const MVV_LVA: [i8; 36] = [
      0,  0,  0,  0,  0,  0, // victim King,   attacker P, N, B, R, Q, K
 ];
 
-const KILLER_MOVE_COUNT: usize = 12;
+const KILLER_MOVE_COUNT: usize = 32;
 
 pub struct MoveSorter {
     pub history: [[i16; 64]; 6],
@@ -270,7 +270,7 @@ mod tests {
         let mv = ChessMove::new(Square::A5, Square::B6);
 
         assert!(
-            MoveSorter::see(&board, mv) == PIECE_VALUES_EG[Piece::Pawn.to_index()],
+            MoveSorter::see(&board, mv) == eg(PIECE_VALUES[Piece::Pawn.to_index()]) as i32,
             "expected SEE to win a pawn for an undefended en passant capture"
         );
 
