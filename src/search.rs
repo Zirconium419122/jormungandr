@@ -371,8 +371,6 @@ impl Search {
                 return eval;
             }
 
-            let mut node_pv = [ChessMove::NULL_MOVE; 32];
-
             if eval >= beta
                 && eval >= beta + PARAMS.nmp_offset() - PARAMS.nmp_margin_per_depth() * depth as i32
                 && (board.occupancy(board.side_to_move)
@@ -388,7 +386,7 @@ impl Search {
                     let previous_floor = self.repetition_floor;
                     self.repetition_floor = self.root_history_index + ply as usize + 1;
 
-                    let mut score = -self.search::<false, false>(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut node_pv);
+                    let mut score = -self.search::<false, false>(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut []);
 
                     self.repetition_floor = previous_floor;
 
@@ -403,7 +401,7 @@ impl Search {
             }
 
             if eval < alpha - PARAMS.razoring_margin_per_depth() * depth as i32 {
-                let score = self.search_captures::<false>(board, alpha - 1, alpha, ply, &mut node_pv);
+                let score = self.search_captures::<false>(board, alpha - 1, alpha, ply, &mut []);
 
                 if score <= alpha || self.aborted {
                     return score;
@@ -451,8 +449,6 @@ impl Search {
                 }
 
                 let new_depth = depth - 1 + node_board.in_check() as u8;
-                let mut node_pv = [ChessMove::NULL_MOVE; 32];
-
                 let mut score = -i32::MAX;
 
                 // Don't reduce on captures, promotions and checks, because of instabilities.
@@ -471,18 +467,20 @@ impl Search {
 
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
 
-                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut node_pv);
+                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut []);
 
                     if score > alpha && lmr_depth < new_depth && !self.aborted {
-                        score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
+                        score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut []);
                     }
                 } else if !IS_PV || legal_moves > 1 {
-                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut node_pv);
+                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut []);
                 }
+
+                let mut node_pv = [ChessMove::NULL_MOVE; 32];
 
                 if IS_PV && (legal_moves == 1 || score > alpha) && !self.aborted {
                     score = if alpha == beta - 1 {
-                        -self.search::<false, false>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv)
+                        -self.search::<false, false>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut [])
                     } else {
                         -self.search::<false, true>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv)
                     }
@@ -499,8 +497,10 @@ impl Search {
                     if score > alpha {
                         alpha = score;
 
-                        pv[0] = mv;
-                        pv[1..].copy_from_slice(&node_pv[..31]);
+                        if IS_PV {
+                            pv[0] = mv;
+                            pv[1..].copy_from_slice(&node_pv[..31]);
+                        }
                     }
                 }
                 if score >= beta {
@@ -689,7 +689,7 @@ impl Search {
                 legal_moves += 1;
 
                 let score = if alpha == beta - 1 {
-                    -self.search_captures::<false>(&node_board, -beta, -alpha, ply + 1, &mut node_pv)
+                    -self.search_captures::<false>(&node_board, -beta, -alpha, ply + 1, &mut [])
                 } else {
                     -self.search_captures::<true>(&node_board, -beta, -alpha, ply + 1, &mut node_pv)
                 };
@@ -705,8 +705,10 @@ impl Search {
                     if score > alpha {
                         alpha = score;
 
-                        pv[0] = mv;
-                        pv[1..].copy_from_slice(&node_pv[..31]);
+                        if IS_PV {
+                            pv[0] = mv;
+                            pv[1..].copy_from_slice(&node_pv[..31]);
+                        }
                     }
                 }
                 if score >= beta {

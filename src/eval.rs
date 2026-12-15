@@ -340,65 +340,56 @@ impl Eval<'_> {
         #[cfg(feature = "tune")]
         let sign = if color == Color::White { 1 } else { -1 };
 
-        let mut score = 0;
-
-        let files: &[File] = match king_square.file() {
-            File::A => &[File::A, File::B],
-            File::H => &[File::G, File::H],
-            f => &[f.left(), f, f.right()],
-        };
+        let king_file = 1u8 << king_square.file().to_index();
+        let files = king_file | (king_file << 1) | (king_file >> 1);
 
         let shield_files = Self::pawn_file_mask(friendly_pawns & shield_mask);
-        for &file in files {
-            if shield_files & (1 << file.to_index()) == 0 {
-                score += trace!(
-                    trace,
-                    param::KING_NO_SHIELD_INDEX,
-                    KING_NO_SHIELD,
-                    1,
-                    sign
-                );
-            }
+        let unshielded = (files & !shield_files).count_ones();
 
-            match self.file_status(color, file) {
-                FileStatus::Open => {
-                    score += trace!(
-                        trace,
-                        param::KING_OPEN_FILE_INDEX,
-                        KING_OPEN_FILE,
-                        1,
-                        sign
-                    );
-                    if enemy_major_pieces {
-                        score += trace!(
-                            trace,
-                            param::KING_OPEN_FILE_MAJOR_INDEX,
-                            KING_OPEN_FILE_MAJOR,
-                            1,
-                            sign
-                        );
-                    }
-                }
-                FileStatus::HalfOpen => {
-                    score += trace!(
-                        trace,
-                        param::KING_HALF_OPEN_FILE_INDEX,
-                        KING_HALF_OPEN_FILE,
-                        1,
-                        sign
-                    );
-                    if enemy_major_pieces {
-                        score += trace!(
-                            trace,
-                            param::KING_HALF_OPEN_FILE_MAJOR_INDEX,
-                            KING_HALF_OPEN_FILE_MAJOR,
-                            1,
-                            sign
-                        );
-                    }
-                }
-                FileStatus::Closed => {}
-            }
+        let exposed_files = files & !self.pawn_files[color.to_index()];
+        let enemy_files = self.pawn_files[(!color).to_index()];
+
+        let open = (exposed_files & !enemy_files).count_ones();
+        let half_open = (exposed_files & enemy_files).count_ones();
+
+        let mut score = trace!(
+            trace,
+            param::KING_NO_SHIELD_INDEX,
+            KING_NO_SHIELD,
+            unshielded,
+            sign
+        );
+
+        score += trace!(
+            trace,
+            param::KING_OPEN_FILE_INDEX,
+            KING_OPEN_FILE,
+            open,
+            sign
+        );
+        score += trace!(
+            trace,
+            param::KING_HALF_OPEN_FILE_INDEX,
+            KING_HALF_OPEN_FILE,
+            half_open,
+            sign
+        );
+
+        if enemy_major_pieces {
+            score += trace!(
+                trace,
+                param::KING_OPEN_FILE_MAJOR_INDEX,
+                KING_OPEN_FILE_MAJOR,
+                open,
+                sign
+            );
+            score += trace!(
+                trace,
+                param::KING_HALF_OPEN_FILE_MAJOR_INDEX,
+                KING_HALF_OPEN_FILE_MAJOR,
+                half_open,
+                sign
+            );
         }
 
         if color == Color::White { score } else { -score }

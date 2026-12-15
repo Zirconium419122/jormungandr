@@ -229,7 +229,6 @@ fn main() {
     let mut args = std::env::args().skip(1);
 
     let train_path = args.next().expect("missing training dataset");
-
     let validation_path = args.next().expect("missing validation dataset");
 
     let dataset = load_dataset(&train_path, &original_weights);
