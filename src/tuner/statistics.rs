@@ -69,7 +69,7 @@ fn report_coverage(dataset: &[Entry]) {
     for entry in dataset {
         for feature in &entry.features {
             if feature.coefficient != 0 {
-                coverage[feature.index] += 1;
+                coverage[feature.index as usize] += 1;
             }
         }
     }

@@ -60,6 +60,8 @@ pub const KING_OPEN_FILE_MAJOR: i32 = s(-11, -2);
 pub const KING_HALF_OPEN_FILE: i32 = s(-13, 13);
 pub const KING_HALF_OPEN_FILE_MAJOR: i32 = s(-9, 5);
 
+pub const TEMPO: i32 = s(15, 10);
+
 pub const KNIGHT_MOBILITY: [i32; 9] = [
     s( 0,  0), s( 4,  4), s( 8,  8),
     s(12, 12), s(16, 16), s(20, 20),
@@ -160,6 +162,24 @@ impl Eval<'_> {
         score += self.king_safety_score(Color::Black, #[cfg(feature = "tune")] trace);
 
         score += mobility_score;
+
+        if self.board.side_to_move == Color::White {
+            score += trace!(
+                trace,
+                param::TEMPO_INDEX,
+                TEMPO,
+                1,
+                1
+            );
+        } else {
+            score -= trace!(
+                trace,
+                param::TEMPO_INDEX,
+                TEMPO,
+                1,
+                -1
+            );
+        }
 
         score = (mg(score) as i32 * (256 - game_phase) + eg(score) as i32 * game_phase) / 256;
 

@@ -46,6 +46,8 @@ fn initial_weights() -> [Weight; param::COUNT] {
     weights[param::KING_HALF_OPEN_FILE_INDEX] = KING_HALF_OPEN_FILE;
     weights[param::KING_HALF_OPEN_FILE_MAJOR_INDEX] = KING_HALF_OPEN_FILE_MAJOR;
 
+    weights[param::TEMPO_INDEX] = TEMPO;
+
     weights[param::KNIGHT_MOBILITY_INDEX
         ..param::KNIGHT_MOBILITY_INDEX + KNIGHT_MOBILITY.len()]
         .copy_from_slice(&KNIGHT_MOBILITY);
@@ -81,7 +83,7 @@ fn evaluate_features(entry: &Entry, weights: &[Weight]) -> f64 {
     let mut eg = 0.0;
 
     for feature in &entry.features {
-        let weight = weights[feature.index];
+        let weight = weights[feature.index as usize];
 
         mg += weight.mg * feature.coefficient as f64;
         eg += weight.eg * feature.coefficient as f64;
@@ -158,8 +160,8 @@ fn update_single_gradient(
     let eg_base = delta * (1.0 - entry.phase);
 
     for feature in &entry.features {
-        gradients[feature.index].mg += mg_base * feature.coefficient as f64;
-        gradients[feature.index].eg += eg_base * feature.coefficient as f64;
+        gradients[feature.index as usize].mg += mg_base * feature.coefficient as f64;
+        gradients[feature.index as usize].eg += eg_base * feature.coefficient as f64;
     }
 }
 
@@ -168,14 +170,45 @@ fn compute_gradient(
     weights: &[Weight],
     gradients: &mut [Weight],
     k: f64,
+    threads: usize,
 ) {
     assert!(!dataset.is_empty());
 
     gradients.fill(Weight::default());
 
-    for entry in dataset {
-        update_single_gradient(entry, gradients, weights, k);
-    }
+    let threads = threads.max(1).min(dataset.len());
+    let chunk_size = dataset.len().div_ceil(threads);
+
+    std::thread::scope(|scope| {
+        let handles = dataset
+            .chunks(chunk_size)
+            .map(|chunk| {
+                scope.spawn(move || {
+                    let mut local = [Weight::default(); param::COUNT];
+
+                    for entry in chunk {
+                        update_single_gradient(
+                            entry,
+                            &mut local,
+                            weights,
+                            k,
+                        );
+                    }
+
+                    local
+                })
+            })
+            .collect::<Vec<_>>();
+
+        for handle in handles {
+            let local = handle.join().unwrap();
+
+            for (gradient, local) in gradients.iter_mut().zip(local) {
+                gradient.mg += local.mg;
+                gradient.eg += local.eg;
+            }
+        }
+    });
 
     for gradient in gradients {
         gradient.mg /= dataset.len() as f64;
@@ -186,6 +219,7 @@ fn compute_gradient(
 fn is_tunable(index: usize) -> bool {
     index != param::PIECE_VALUE_INDEX
         && index != param::PIECE_VALUE_INDEX + 5
+        && index != param::TEMPO_INDEX
 }
 
 fn update_weights(
@@ -226,6 +260,9 @@ fn main() {
     let mut gradients = [Weight::default(); param::COUNT];
     let mut accumulated = [Weight::default(); param::COUNT];
 
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |threads| threads.get());
+
     let mut args = std::env::args().skip(1);
 
     let train_path = args.next().expect("missing training dataset");
@@ -259,6 +296,7 @@ fn main() {
             &weights,
             &mut gradients,
             k,
+            threads,
         );
 
         update_weights(

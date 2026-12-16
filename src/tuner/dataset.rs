@@ -5,15 +5,15 @@ use std::{
 
 use chessframe::{board::Board, color::Color};
 use jormungandr::{
-    config::{param, Trace},
+    config::{Trace, param},
     eval::Eval,
 };
 
-use crate::{evaluate_features, Weight};
+use crate::{Weight, evaluate_features};
 
 pub struct Feature {
-    pub index: usize,
-    pub coefficient: i32,
+    pub index: u16,
+    pub coefficient: i16,
 }
 
 pub struct Entry {
@@ -40,7 +40,10 @@ impl Entry {
             .iter()
             .enumerate()
             .filter(|&(_, &coefficient)| coefficient != 0)
-            .map(|(index, &coefficient)| Feature { index, coefficient })
+            .map(|(index, &coefficient)| Feature {
+                index: index as u16,
+                coefficient: coefficient as i16,
+            })
             .collect();
 
         Entry {
@@ -131,16 +134,16 @@ pub fn load_dataset(path: &str, original_weights: &[Weight]) -> Vec<Entry> {
             while let Some(field) = fields.next_if(|field| field.contains(':')) {
                 let (index, coefficient) = field.split_once(':').unwrap();
 
-                let index: usize = index
+                let index: u16 = index
                     .parse()
                     .unwrap_or_else(|err| panic!("invalid index on line {line_number}: {err}"));
 
-                let coefficient: i32 = coefficient.parse().unwrap_or_else(|err| {
+                let coefficient: i16 = coefficient.parse().unwrap_or_else(|err| {
                     panic!("invalid coefficient on line {line_number}: {err}")
                 });
 
                 assert!(
-                    index < param::COUNT,
+                    (index as usize) < param::COUNT,
                     "parameter index out of range on line {line_number}"
                 );
 

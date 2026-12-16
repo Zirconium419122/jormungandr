@@ -74,6 +74,7 @@ pub fn export_weights(weights: &[Weight]) {
         ("KING_OPEN_FILE_MAJOR", KING_OPEN_FILE_MAJOR_INDEX),
         ("KING_HALF_OPEN_FILE", KING_HALF_OPEN_FILE_INDEX),
         ("KING_HALF_OPEN_FILE_MAJOR", KING_HALF_OPEN_FILE_MAJOR_INDEX),
+        ("TEMPO", TEMPO_INDEX),
     ];
 
     for (name, index) in scalars {
