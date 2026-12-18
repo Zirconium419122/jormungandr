@@ -201,7 +201,7 @@ impl Search {
                 let mut root_pv = [ChessMove::NULL_MOVE; 32];
 
                 self.evaluation_iteration =
-                    self.search::<true, true>(&board, alpha, beta, depth, 0, &mut root_pv);
+                    self.search::<true, true>(&board, alpha, beta, depth, 0, false, &mut root_pv);
 
                 if self.aborted {
                     break 'deepening;
@@ -275,6 +275,7 @@ impl Search {
         mut beta: i32,
         depth: u8,
         ply: u8,
+        cut_node: bool,
         pv: &mut [ChessMove],
     ) -> i32 {
         if depth == 0 {
@@ -386,7 +387,7 @@ impl Search {
                     let previous_floor = self.repetition_floor;
                     self.repetition_floor = self.root_history_index + ply as usize + 1;
 
-                    let mut score = -self.search::<false, false>(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, &mut []);
+                    let mut score = -self.search::<false, false>(&node_board, -beta, -beta + 1, depth.saturating_sub(reduction), ply + 1, !cut_node, &mut []);
 
                     self.repetition_floor = previous_floor;
 
@@ -464,25 +465,26 @@ impl Search {
                     reduction = reduction.saturating_sub(IS_PV as u8);
                     reduction = reduction.saturating_sub(IS_ROOT as u8);
                     reduction += (!improving) as u8;
+                    reduction += cut_node as u8;
 
                     let lmr_depth = new_depth.saturating_sub(reduction).clamp(1, new_depth);
 
-                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, &mut []);
+                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, lmr_depth, ply + 1, true, &mut []);
 
                     if score > alpha && lmr_depth < new_depth && !self.aborted {
-                        score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut []);
+                        score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, !cut_node, &mut []);
                     }
                 } else if !IS_PV || legal_moves > 1 {
-                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, &mut []);
+                    score = -self.search::<false, false>(&node_board, -alpha - 1, -alpha, new_depth, ply + 1, !cut_node, &mut []);
                 }
 
                 let mut node_pv = [ChessMove::NULL_MOVE; 32];
 
                 if IS_PV && (legal_moves == 1 || score > alpha) && !self.aborted {
                     score = if alpha == beta - 1 {
-                        -self.search::<false, false>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut [])
+                        -self.search::<false, false>(&node_board, -beta, -alpha, new_depth, ply + 1, false, &mut [])
                     } else {
-                        -self.search::<false, true>(&node_board, -beta, -alpha, new_depth, ply + 1, &mut node_pv)
+                        -self.search::<false, true>(&node_board, -beta, -alpha, new_depth, ply + 1, false, &mut node_pv)
                     }
                 }
 

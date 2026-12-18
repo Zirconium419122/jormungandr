@@ -115,6 +115,11 @@ impl Uci for Engine {
                             self.transposition_table.resize(value);
                         }
                     }
+                    "Threads" => {
+                        if let Some(value) = value.and_then(|v| v.parse().ok()) {
+                            self.config.threads = value;
+                        }
+                    }
                     #[cfg(not(feature = "spsa"))]
                     _ => {}
                     #[cfg(feature = "spsa")]
